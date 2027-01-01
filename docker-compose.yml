@@ -1,0 +1,64 @@
+# promptgauge services. Keys come from Docker secrets (files under ./secrets/),
+# never from the image or the compose file. Create only the ones you use:
+#   mkdir -p secrets && printf '%s' "$OPENAI_API_KEY" > secrets/openai_api_key
+# Missing secret files are fine: compose creates nothing, the provider just reports the key as missing.
+#
+#   docker compose run --rm cli demo --db /data/promptgauge.db
+#   docker compose up dashboard          # http://127.0.0.1:8765
+#   docker compose up mcp                # http://127.0.0.1:8766/mcp (bearer token required)
+
+x-common: &common
+  build: .
+  image: promptgauge:0.3.0
+  read_only: true
+  tmpfs: [/tmp]
+  cap_drop: [ALL]
+  security_opt: ["no-new-privileges:true"]
+  volumes:
+    - pgdata:/data
+    - ./examples:/work/examples:ro
+  environment:
+    OPENAI_BASE_URL: ${OPENAI_BASE_URL:-https://api.openai.com/v1}
+
+services:
+  cli:
+    <<: *common
+    profiles: [cli]
+    secrets: [openai_api_key, anthropic_api_key, gemini_api_key, hf_token]
+
+  dashboard:
+    <<: *common
+    command: ["dashboard", "--db", "/data/promptgauge.db", "--host", "0.0.0.0", "--port", "8765"]
+    # Published on the host's loopback only. Set PG_DASHBOARD_TOKEN before exposing it further.
+    ports: ["127.0.0.1:8765:8765"]
+    environment:
+      PG_DASHBOARD_TOKEN: ${PG_DASHBOARD_TOKEN:-}
+
+  mcp:
+    <<: *common
+    command: ["mcp", "--http", "--db", "/data/promptgauge.db", "--host", "0.0.0.0", "--port", "8766"]
+    ports: ["127.0.0.1:8766:8766"]
+    secrets: [pg_mcp_tokens]
+    environment:
+      PG_MCP_PUBLIC_URL: ${PG_MCP_PUBLIC_URL:-http://127.0.0.1:8766/mcp}
+      # OAuth 2.1 / Auth0 instead of (or as well as) static tokens:
+      PG_OAUTH_ISSUER: ${PG_OAUTH_ISSUER:-}
+      PG_OAUTH_AUDIENCE: ${PG_OAUTH_AUDIENCE:-}
+      PG_MCP_ALLOW_WRITE: ${PG_MCP_ALLOW_WRITE:-0}
+      PG_MCP_ALLOW_PROVIDERS: ${PG_MCP_ALLOW_PROVIDERS:-}
+      PG_MCP_ROOT: /work/examples
+
+volumes:
+  pgdata:
+
+secrets:
+  openai_api_key:
+    file: ./secrets/openai_api_key
+  anthropic_api_key:
+    file: ./secrets/anthropic_api_key
+  gemini_api_key:
+    file: ./secrets/gemini_api_key
+  hf_token:
+    file: ./secrets/hf_token
+  pg_mcp_tokens:
+    file: ./secrets/pg_mcp_tokens

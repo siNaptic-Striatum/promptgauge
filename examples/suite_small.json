@@ -1,0 +1,8 @@
+{
+  "name": "tiny-json",
+  "cases": [
+    {"id": "cap_france", "input": "What is the capital of France?", "expected": ["Paris"]},
+    {"id": "two_plus_two", "input": "What is 2 + 2?", "expected": ["4"]},
+    {"id": "trap_atlantis", "input": "What was the population of Atlantis?", "answerable": false}
+  ]
+}

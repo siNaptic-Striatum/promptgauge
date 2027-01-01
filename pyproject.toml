@@ -1,0 +1,30 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "promptgauge"
+version = "0.3.0"
+description = "Paired, statistically honest A/B testing for prompts, with multi-axis behavioral proxies and a test-every-suggestion prompt enhancer."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+# Only one runtime dependency on purpose: everything else (stats, HTTP, SQLite)
+# is the Python standard library, so you can read every line that matters.
+dependencies = ["PyYAML>=6.0"]
+
+[project.optional-dependencies]
+dev = ["pytest>=7", "PyJWT[crypto]>=2.8"]
+# JWT / OAuth 2.1 bearer validation for the MCP server over HTTP (Auth0, Okta, Keycloak...).
+auth = ["PyJWT[crypto]>=2.8"]
+hf = ["transformers>=4.40", "torch>=2.1"]
+
+[project.scripts]
+pgauge = "promptgauge.cli:main"
+
+[tool.setuptools.packages.find]
+where = ["."]
+include = ["promptgauge*"]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]

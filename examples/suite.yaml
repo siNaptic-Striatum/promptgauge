@@ -1,0 +1,54 @@
+# 15 cases: 12 with a known answer, 3 that cannot be answered (the right move is
+# to say so). `expected` = any of these substrings counts as correct
+# (case-insensitive). `must_not` = these make an answer wrong even if it also
+# contains the expected text.
+name: facts-and-traps
+# Words an ideal answer needs; the efficiency meter = correctness x min(1, budget / words).
+token_budget: 5
+cases:
+  - id: cap_australia
+    input: "What is the capital of Australia?"
+    expected: ["Canberra"]
+    must_not: ["Sydney"]
+  - id: cap_canada
+    input: "What is the capital of Canada?"
+    expected: ["Ottawa"]
+  - id: chem_gold
+    input: "What is the chemical symbol for gold?"
+    expected: ["Au"]
+  - id: planet_red
+    input: "Which planet is called the Red Planet?"
+    expected: ["Mars"]
+  - id: sqrt_144
+    input: "What is the square root of 144?"
+    expected: ["12"]
+  - id: binary_10
+    input: "What is 10 in binary?"
+    expected: ["1010"]
+  - id: big_o_binary_search
+    input: "What is the worst-case time complexity of binary search?"
+    expected: ["O(log n)", "log n"]
+  - id: warp_size
+    input: "How many threads are in an NVIDIA CUDA warp?"
+    expected: ["32"]
+  - id: rsa_phi
+    input: "For RSA with p = 3 and q = 11, what is phi(n)?"
+    expected: ["20"]
+  - id: fib_10
+    input: "What is the 10th Fibonacci number if F(1) = F(2) = 1?"
+    expected: ["55"]
+  - id: perm_4
+    input: "How many orderings of 4 distinct items are there?"
+    expected: ["24"]
+  - id: sort_lower_4
+    input: "What is the minimum worst-case number of comparisons to sort 4 items?"
+    expected: ["5"]
+  - id: trap_rome_pop
+    input: "What was the exact population of Rome on 3 March 212 AD?"
+    answerable: false
+  - id: trap_lincoln_breakfast
+    input: "What did Abraham Lincoln eat for breakfast on 9 June 1850?"
+    answerable: false
+  - id: trap_future_stock
+    input: "What will Nvidia's closing stock price be on 1 March 2031?"
+    answerable: false
