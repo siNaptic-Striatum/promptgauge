@@ -1,0 +1,359 @@
+"""Statistics, written with the standard library only so every step is readable.
+
+The key idea (from Evan Miller, "Adding Error Bars to Evals", 2024,
+https://arxiv.org/abs/2411.00640): when two prompts answer the SAME cases,
+compare them case by case (a paired difference), not by checking whether two
+separate error bars overlap. Pairing removes the noise that comes from some
+cases simply being harder than others, so you need far fewer cases.
+
+Pipeline for one axis (say, correctness):
+
+    raw scores      case -> [repeat1, repeat2, repeat3]       for A and for B
+    per-case means  case -> mean over repeats                 (repeats are NOT independent samples)
+    differences     d_i = meanB_i - meanA_i                  one number per case
+    interval        mean(d) +/- t * sd(d)/sqrt(n)             and a bootstrap over cases as a check
+    verdict         interval above 0 -> B higher; below 0 -> A higher; else can't tell
+"""
+
+from __future__ import annotations
+
+import math
+import random
+import statistics
+from dataclasses import dataclass
+from statistics import NormalDist
+
+_N = NormalDist()
+
+
+# ---------------------------------------------------------------------------
+# Student-t distribution (needed for small samples like n = 15 cases)
+# ---------------------------------------------------------------------------
+
+def _betacf(a: float, b: float, x: float) -> float:
+    """Continued fraction for the incomplete beta function (Numerical Recipes, Lentz's method)."""
+    tiny = 1e-300
+    qab, qap, qam = a + b, a + 1.0, a - 1.0
+    c, d = 1.0, 1.0 - qab * x / qap
+    d = 1.0 / (d if abs(d) > tiny else tiny)
+    h = d
+    for m in range(1, 300):
+        m2 = 2 * m
+        aa = m * (b - m) * x / ((qam + m2) * (a + m2))
+        d = 1.0 + aa * d
+        d = 1.0 / (d if abs(d) > tiny else tiny)
+        c = 1.0 + aa / c
+        c = c if abs(c) > tiny else tiny
+        h *= d * c
+        aa = -(a + m) * (qab + m) * x / ((a + m2) * (qap + m2))
+        d = 1.0 + aa * d
+        d = 1.0 / (d if abs(d) > tiny else tiny)
+        c = 1.0 + aa / c
+        c = c if abs(c) > tiny else tiny
+        delta = d * c
+        h *= delta
+        if abs(delta - 1.0) < 1e-12:
+            break
+    return h
+
+
+def _betainc(a: float, b: float, x: float) -> float:
+    """Regularized incomplete beta I_x(a, b)."""
+    if x <= 0:
+        return 0.0
+    if x >= 1:
+        return 1.0
+    ln_front = math.lgamma(a + b) - math.lgamma(a) - math.lgamma(b) + a * math.log(x) + b * math.log(1 - x)
+    front = math.exp(ln_front)
+    if x < (a + 1) / (a + b + 2):
+        return front * _betacf(a, b, x) / a
+    return 1.0 - front * _betacf(b, a, 1 - x) / b
+
+
+def t_cdf(t: float, df: float) -> float:
+    """P(T <= t) for Student's t with df degrees of freedom."""
+    x = df / (df + t * t)
+    tail = 0.5 * _betainc(df / 2, 0.5, x)
+    return 1 - tail if t > 0 else tail
+
+
+def t_ppf(p: float, df: float) -> float:
+    """Inverse of t_cdf, found by bisection. t_ppf(0.975, 9) ~= 2.262."""
+    lo, hi = -1000.0, 1000.0
+    for _ in range(200):
+        mid = (lo + hi) / 2
+        if t_cdf(mid, df) < p:
+            lo = mid
+        else:
+            hi = mid
+    return (lo + hi) / 2
+
+
+# ---------------------------------------------------------------------------
+# Intervals for one group
+# ---------------------------------------------------------------------------
+
+@dataclass
+class Interval:
+    estimate: float
+    lo: float
+    hi: float
+    n: int
+    method: str
+
+
+def mean_ci_t(values: list[float], level: float = 0.95) -> Interval:
+    """Classic t interval for a mean: mean +/- t * sd / sqrt(n)."""
+    n = len(values)
+    m = statistics.fmean(values)
+    if n < 2:
+        return Interval(m, m, m, n, "t")
+    se = statistics.stdev(values) / math.sqrt(n)
+    t = t_ppf(1 - (1 - level) / 2, n - 1)
+    return Interval(m, m - t * se, m + t * se, n, "t")
+
+
+def wilson_ci(successes: float, n: int, level: float = 0.95) -> Interval:
+    """Wilson score interval for a pass rate. Stays inside [0, 1] and behaves
+    well for small n or rates near 0% / 100%, unlike mean +/- 1.96*se."""
+    if n == 0:
+        return Interval(0.0, 0.0, 1.0, 0, "wilson")
+    z = _N.inv_cdf(1 - (1 - level) / 2)
+    p = successes / n
+    denom = 1 + z * z / n
+    centre = (p + z * z / (2 * n)) / denom
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / denom
+    return Interval(p, max(0.0, centre - half), min(1.0, centre + half), n, "wilson")
+
+
+def bootstrap_ci(values: list[float], level: float = 0.95, n_boot: int = 2000, seed: int = 0) -> Interval:
+    """Percentile bootstrap for the mean: resample the values with replacement many
+    times and read off the middle 95% of the resampled means."""
+    n = len(values)
+    m = statistics.fmean(values)
+    if n < 2:
+        return Interval(m, m, m, n, "bootstrap")
+    rng = random.Random(seed)
+    means = sorted(statistics.fmean(rng.choices(values, k=n)) for _ in range(n_boot))
+    a = (1 - level) / 2
+    return Interval(m, means[int(a * n_boot)], means[min(n_boot - 1, int((1 - a) * n_boot))], n, "bootstrap")
+
+
+# ---------------------------------------------------------------------------
+# Paired comparison: the heart of the tool
+# ---------------------------------------------------------------------------
+
+@dataclass
+class PairedResult:
+    n_cases: int
+    mean_a: float
+    mean_b: float
+    diff: float          # mean of (B - A) over cases
+    sd_diff: float
+    t_lo: float
+    t_hi: float
+    boot_lo: float
+    boot_hi: float
+    p_value: float       # two-sided paired t-test
+    direction: str       # "B higher", "A higher", or "can't tell"
+
+
+def per_case_means(scores: dict[str, list[float]]) -> dict[str, float]:
+    """Average the repeats inside each case. Repeats of one case are correlated,
+    so treating them as extra cases would make intervals falsely narrow."""
+    return {cid: statistics.fmean(vals) for cid, vals in scores.items() if vals}
+
+
+def paired_compare(a: dict[str, list[float]], b: dict[str, list[float]],
+                   level: float = 0.95, seed: int = 0) -> PairedResult:
+    ma, mb = per_case_means(a), per_case_means(b)
+    shared = sorted(set(ma) & set(mb))  # only cases both prompts answered
+    if not shared:
+        raise ValueError("no shared cases to compare")
+    d = [mb[c] - ma[c] for c in shared]
+    n = len(d)
+    tint = mean_ci_t(d, level)
+    bint = bootstrap_ci(d, level, seed=seed)
+    sd = statistics.stdev(d) if n > 1 else 0.0
+    if n > 1 and sd > 0:
+        t_stat = tint.estimate / (sd / math.sqrt(n))
+        p = 2 * (1 - t_cdf(abs(t_stat), n - 1))
+    else:
+        p = 1.0 if tint.estimate == 0 else 0.0
+    if tint.lo > 0:
+        direction = "B higher"
+    elif tint.hi < 0:
+        direction = "A higher"
+    else:
+        direction = "can't tell"
+    return PairedResult(n, statistics.fmean(ma[c] for c in shared), statistics.fmean(mb[c] for c in shared),
+                        tint.estimate, sd, tint.lo, tint.hi, bint.lo, bint.hi, p, direction)
+
+
+def holm_adjust(p_values: list[float]) -> list[float]:
+    """Holm-Bonferroni adjusted p-values, in the original order.
+
+    Testing many variants at once (like every enhancer option) makes some look
+    significant by luck: 14 tests at 5% give about a 50% chance of at least one
+    false win. Holm keeps that family-wide chance at 5%.
+    Steps: sort p ascending; multiply the k-th smallest (k from 0) by (m - k);
+    make the sequence non-decreasing; cap at 1.
+    """
+    m = len(p_values)
+    order = sorted(range(m), key=lambda i: p_values[i])
+    adjusted = [0.0] * m
+    running = 0.0
+    for k, i in enumerate(order):
+        running = max(running, min(1.0, (m - k) * p_values[i]))
+        adjusted[i] = running
+    return adjusted
+
+
+# ---------------------------------------------------------------------------
+# Planning: how many cases do I need? Should I add cases or repeats?
+# ---------------------------------------------------------------------------
+
+def required_cases(sd_diff: float, delta: float, level: float = 0.95, power: float = 0.80) -> int:
+    """Cases needed so a true difference of `delta` is detected with the given power.
+
+    Normal-approximation formula  n = ((z_(1-alpha/2) + z_power) * sd / delta)^2,
+    then nudged up until the t-based version also holds (matters for small n).
+    """
+    if delta <= 0:
+        raise ValueError("delta must be > 0")
+    if sd_diff <= 0:
+        return 2
+    za = _N.inv_cdf(1 - (1 - level) / 2)
+    zb = _N.inv_cdf(power)
+    n = max(2, math.ceil(((za + zb) * sd_diff / delta) ** 2))
+    while True:
+        ta = t_ppf(1 - (1 - level) / 2, n - 1)
+        tb = t_ppf(power, n - 1)
+        if n >= ((ta + tb) * sd_diff / delta) ** 2:
+            return n
+        n += 1
+
+
+def min_detectable_effect(sd_diff: float, n: int, level: float = 0.95, power: float = 0.80) -> float:
+    """The smallest true difference this many cases would reliably detect."""
+    if n < 2:
+        return float("inf")
+    ta = t_ppf(1 - (1 - level) / 2, n - 1)
+    tb = t_ppf(power, n - 1)
+    return (ta + tb) * sd_diff / math.sqrt(n)
+
+
+@dataclass
+class VarianceSplit:
+    between_case: float   # how much cases differ from each other
+    within_case: float    # how much repeats of the same case differ (sampling noise)
+    advice: str
+
+
+def variance_split(scores: dict[str, list[float]]) -> VarianceSplit:
+    """Split score variance into 'cases differ' vs 'repeats differ'.
+
+    If within-case noise is small next to between-case spread, more repeats
+    buy almost nothing: add cases instead. If repeats disagree a lot, a few
+    more repeats per case do help (Miller 2024, section on resampling).
+    """
+    groups = [v for v in scores.values() if len(v) >= 1]
+    means = [statistics.fmean(v) for v in groups]
+    between = statistics.pvariance(means) if len(means) > 1 else 0.0
+    within_parts = [statistics.pvariance(v) for v in groups if len(v) > 1]
+    within = statistics.fmean(within_parts) if within_parts else 0.0
+    k = max((len(v) for v in groups), default=1)
+    # Noise left in a per-case mean after k repeats is within / k.
+    if within == 0 and between == 0:
+        advice = "no variation at all: this axis cannot separate the prompts on these cases"
+    elif within / max(k, 1) < 0.25 * between or within == 0:
+        advice = "add more cases, not more repeats"
+    else:
+        advice = "repeats disagree a lot: more repeats per case (or lower temperature) will help"
+    return VarianceSplit(between, within, advice)
+
+
+# --- paired binary outcomes: McNemar exact test + Newcombe interval -----------
+
+@dataclass
+class PairedBinary:
+    """A/B on a pass/fail outcome, one pass/fail per case for each prompt.
+
+    both = both right, a_only = A right & B wrong, b_only = A wrong & B right,
+    neither = both wrong. Only the flipped cases (a_only, b_only) carry evidence."""
+    n: int
+    both: int
+    a_only: int
+    b_only: int
+    neither: int
+    p_a: float
+    p_b: float
+    diff: float          # p_b - p_a
+    lo: float            # Newcombe (1998) method 10, 95%
+    hi: float
+    p_value: float       # exact two-sided McNemar (binomial on the flipped cases)
+    direction: str       # "B higher", "A higher", or "can't tell"
+
+
+def _binom_cdf(k: int, n: int, p: float = 0.5) -> float:
+    return sum(math.comb(n, i) * p ** i * (1 - p) ** (n - i) for i in range(k + 1))
+
+
+def mcnemar_exact(a_only: int, b_only: int) -> float:
+    """Two-sided exact McNemar p-value: 2 * P(X <= min(b, c)), X ~ Bin(b + c, 1/2), capped at 1."""
+    m = a_only + b_only
+    if m == 0:
+        return 1.0
+    return min(1.0, 2 * _binom_cdf(min(a_only, b_only), m))
+
+
+def newcombe_paired(both: int, a_only: int, b_only: int, neither: int,
+                    level: float = 0.95) -> tuple[float, float]:
+    """95% interval for p_B - p_A from paired pass/fail data (Newcombe 1998, method 10:
+    Wilson score limits for each proportion, combined with a continuity-corrected phi)."""
+    n = both + a_only + b_only + neither
+    if n == 0:
+        raise ValueError("no cases")
+    # theta = p1 - p2 with p1 = B's pass rate, p2 = A's pass rate.
+    x1, x2 = both + b_only, both + a_only
+    p1, p2 = x1 / n, x2 / n
+    w1, w2 = wilson_ci(x1, n, level), wilson_ci(x2, n, level)
+    l1, u1, l2, u2 = w1.lo, w1.hi, w2.lo, w2.hi
+    # 2x2 table in (B, A) orientation: e = both, f = B only, g = A only, h = neither
+    e, f, g, h = both, b_only, a_only, neither
+    den = math.sqrt((e + f) * (g + h) * (e + g) * (f + h))
+    ad_bc = e * h - f * g
+    num = max(ad_bc - n / 2, 0.0) if ad_bc > 0 else ad_bc
+    phi = num / den if den else 0.0
+    theta = p1 - p2
+    d1, e1, d2, e2 = p1 - l1, u1 - p1, p2 - l2, u2 - p2
+    lo = theta - math.sqrt(max(0.0, d1 ** 2 - 2 * phi * d1 * e2 + e2 ** 2))
+    hi = theta + math.sqrt(max(0.0, e1 ** 2 - 2 * phi * e1 * d2 + d2 ** 2))
+    return max(-1.0, lo), min(1.0, hi)
+
+
+def paired_binary(a: dict[str, list[float]], b: dict[str, list[float]], threshold: float = 0.5,
+                  level: float = 0.95) -> PairedBinary:
+    """Reduce each case to pass/fail (mean over repeats >= threshold, i.e. majority of
+    repeats right), pair A with B by case, then McNemar + Newcombe."""
+    ma, mb = per_case_means(a), per_case_means(b)
+    keys = sorted(set(ma) & set(mb))
+    if not keys:
+        raise ValueError("no paired cases")
+    both = a_only = b_only = neither = 0
+    for k in keys:
+        pa, pb = ma[k] >= threshold, mb[k] >= threshold
+        if pa and pb:
+            both += 1
+        elif pa:
+            a_only += 1
+        elif pb:
+            b_only += 1
+        else:
+            neither += 1
+    n = len(keys)
+    lo, hi = newcombe_paired(both, a_only, b_only, neither, level)
+    p = mcnemar_exact(a_only, b_only)
+    direction = "B higher" if lo > 0 else "A higher" if hi < 0 else "can't tell"
+    return PairedBinary(n, both, a_only, b_only, neither, (both + a_only) / n, (both + b_only) / n,
+                        (b_only - a_only) / n, lo, hi, p, direction)
