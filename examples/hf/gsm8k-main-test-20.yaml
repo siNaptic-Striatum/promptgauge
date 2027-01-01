@@ -1,0 +1,302 @@
+name: gsm8k-main-test-20
+token_budget: 120
+source:
+  dataset: openai/gsm8k
+  config: main
+  split: test
+  revision: 740312add88f781978c0658806c59bc2815b9866
+  license: mit
+  url: https://huggingface.co/datasets/openai/gsm8k
+  rows_in_split: 1319
+  cases_taken: 20
+  sampling: evenly spaced rows across the split
+  fetched_at: '2027-01-01T02:19:50+00:00'
+  note: grade-school math; numeric grading reads '#### N' or the last number
+cases:
+- id: gsm8k_0
+  input: Janet’s ducks lay 16 eggs per day. She eats three for breakfast every morning and bakes muffins
+    for her friends every day with four. She sells the remainder at the farmers' market daily for $2 per
+    fresh duck egg. How much in dollars does she make every day at the farmers' market?
+  kind: numeric
+  expected:
+  - '18'
+  reference: 'Janet sells 16 - 3 - 4 = <<16-3-4=9>>9 duck eggs a day.
+
+    She makes 9 * 2 = $<<9*2=18>>18 every day at the farmer’s market.
+
+    #### 18'
+- id: gsm8k_65
+  input: Jim spends 2 hours watching TV and then decides to go to bed and reads for half as long.  He
+    does this 3 times a week.  How many hours does he spend on TV and reading in 4 weeks?
+  kind: numeric
+  expected:
+  - '36'
+  reference: 'He reads for 2/2=<<2/2=1>>1 hour a night
+
+    So he spends 2+1=<<2+1=3>>3 hours on these activities
+
+    That means he spends 3*3=<<3*3=9>>9 hours a week on them
+
+    So in 4 weeks, he spends 9*4=<<9*4=36>>36 hours on these activities
+
+    #### 36'
+- id: gsm8k_131
+  input: The expenditure of Joseph in May was $500. In June, his expenditure was $60 less. How much was
+    his total expenditure for those two months?
+  kind: numeric
+  expected:
+  - '940'
+  reference: 'His expenditure in June was $500 - $60 = $<<500-60=440>>440.
+
+    His total expenditure for May and June was $500 + $440 = $<<500+440=940>>940.
+
+    #### 940'
+- id: gsm8k_197
+  input: In the city of Soda, there are exactly 23786 inhabitants. They include 8417 men and 9092 women.
+    The rest of the population is made up of children. How many kids are there in Soda?
+  kind: numeric
+  expected:
+  - '6277'
+  reference: 'The total number of adults is 8417 + 9092 = <<8417+9092=17509>>17509
+
+    Thus the number of children is 23786 - 17509 = <<23786-17509=6277>>6277
+
+    #### 6277'
+- id: gsm8k_263
+  input: There are 6 trees in Chris's yard.  Ferdinand has half the number of trees that Chris has.  Harry
+    has 5 more than twice the number of trees that Ferdinand has.  How many more trees are in Harry's
+    yard than Ferdinand's yard?
+  kind: numeric
+  expected:
+  - '8'
+  reference: 'Ferdinand:6/2=<<6/2=3>>3 trees
+
+    Harry:5+2(3)=5+6=11 trees
+
+    11-3=<<11-3=8>>8 trees
+
+    #### 8'
+- id: gsm8k_329
+  input: Erin has 7 lollipops. Her mother gives Erin another 10 lollipops. If Erin gives 3 of her lollipops
+    to Ella, how many lollipops does she have left?
+  kind: numeric
+  expected:
+  - '14'
+  reference: 'Erin has 7 + 10 = <<7+10=17>>17 lollipops
+
+    After she gives 3 lollipops to Ella she has 17 - 3 = <<17-3=14>>14 lollipops.
+
+    #### 14'
+- id: gsm8k_395
+  input: Erica made 20 Valentine's cards to pass out.  Her dad brought her 2 boxes of pre-made Valentine's
+    cards that had 15 cards each.  She passed out 24 to her classmates, 5 to her family and received 17
+    from family and friends.  How many Valentine's Day cards does Erica now have?
+  kind: numeric
+  expected:
+  - '38'
+  reference: 'Her dad gave her 2 boxes of 15 cards so 2*15 = <<2*15=30>>30
+
+    She made 20, was given 30 and received 17 so 20+30+17 = <<20+30+17=67>>67 cards
+
+    She passed out 24 and gave 5 cards to family and friends so she gave away 24+5 = <<24+5=29>>29 cards
+
+    She had 67 cards and gave away 29 cards so 67-29 = <<67-29=38>>38 cards left
+
+    #### 38'
+- id: gsm8k_461
+  input: Shondra has 7 fewer plants than Toni. Toni has 60% more plants than Frederick. If Frederick has
+    10 plants, how many plants does Shondra have?
+  kind: numeric
+  expected:
+  - '9'
+  reference: 'Toni has 10 * 0.60 = <<10*0.60=6>>6 more plants than Frederick
+
+    Toni has a total of 10 + 6 = <<10+6=16>>16 plants
+
+    Shondra has 16 - 7 = <<16-7=9>>9 plants.
+
+    #### 9'
+- id: gsm8k_527
+  input: If one person can paint half a house in 5 days, how many hours would it take for 5 people to
+    paint a whole house?
+  kind: numeric
+  expected:
+  - '48'
+  reference: 'First, we need to determine how many days it takes 1 person to paint a whole house. We do
+    this by performing 5*2=<<5*2=10>>10 days to paint the full house.
+
+    Since five people would perform the task 5 times as fast, we find the total amount of time required
+    by performing 10/5= <<10/5=2>>2 days to paint the full house.
+
+    Since there are 24 hours in a day, we perform 24*2=<<24*2=48>>48 hours for them to paint the full
+    house.
+
+    #### 48'
+- id: gsm8k_593
+  input: Mark plants a beanstalk below his second-story window, which is 20 feet off the ground. The beanstalk
+    doubles its height every day. If the beanstalk starts out 4 feet tall, how many days will it take
+    to be taller than Mark's window?
+  kind: numeric
+  expected:
+  - '3'
+  reference: 'To find the beanstalk''s height after one day, multiply the starting height by 2: 4 feet
+    * 2 = <<4*2=8>>8 feet
+
+    To find its height after two days, multiply the height after one day by 2: 8 feet * 2 = <<8*2=16>>16
+    feet
+
+    To find its height after three days, multiply the height after two days by 2: 16 feet * 2 = <<16*2=32>>32
+    feet. This is taller than the window, so it took three days for the beanstalk to pass the window.
+
+    #### 3'
+- id: gsm8k_659
+  input: A pound of almonds costs $10 while a pound of walnuts costs $15. How much more does it cost for
+    a mixture of 1/2 pound almonds and 1/3 pound walnuts than a mixture of 1/5 pound almonds and 1/3 pound
+    walnuts?
+  kind: numeric
+  expected:
+  - '3'
+  reference: 'One-half pound of almonds cost $10/2 = $<<10/2=5>>5.
+
+    One-fifth pound of almonds cost $10/5 = $<<10/5=2>>2.
+
+    A one-third pound of walnuts costs $15/3 = $<<15/3=5>>5.
+
+    So, 1/2 pound almonds and 1/3 pound walnuts cost $5 + $5 = $10.
+
+    And 1/5 pound almonds and 1/3 pound walnuts cost $2 + $5 = $7.
+
+    Therefore, 1/2 pound almonds and 1/3 pound walnuts cost $10 - $7 = $3 more than a mixture of 1/5 pound
+    almonds and 1/3 pound walnuts.
+
+    #### 3'
+- id: gsm8k_725
+  input: A cat eats nine sausages in 30 minutes. A dog can eat the same number of sausages in 2/3 the
+    amount of time the cat takes. Calculate the average time the two take the eat the sausages.
+  kind: numeric
+  expected:
+  - '25'
+  reference: 'If the cat takes 30 minutes to eat the sausages, the dog takes 2/3*30 = <<30*2/3=20>>20
+    minutes.
+
+    The total amount of time the cat and the dog take to eat the sausages is 20+30 = <<20+30=50>>50 minutes.
+
+    The average time in minutes that the two take to eat the sausages is 50/2 = <<50/2=25>>25 minutes.
+
+    #### 25'
+- id: gsm8k_791
+  input: A train has 172 people traveling on it. At the first stop 47 people get off and 13 more people
+    get on, and at the next stop another 38 people get off. How many people are on the train?
+  kind: numeric
+  expected:
+  - '100'
+  reference: 'At the first stop 172 people - 47 people = <<172-47=125>>125 people are on the train.
+
+    Then 13 more people get on increasing it to 125 people + 13 people = <<13+125=138>>138 people.
+
+    At the next stop 138 people - 38 people = <<138-38=100>>100 people remain on the train.
+
+    #### 100'
+- id: gsm8k_857
+  input: The amount of water passing through a river at one point in time is 4000 gallons. After a day
+    of heavy rain, the amount of water passing through the river doubles at the same point. If the volume
+    of water passing through the river at that point increases by 6000 gallons on the third day, calculate
+    the total amount of water passing through the river at that point.
+  kind: numeric
+  expected:
+  - '14000'
+  reference: 'After a day of rain, the volume of water in the river passing at one point in time doubled
+    to 2*4000 = <<2*4000=8000>>8000 gallons.
+
+    After more heavy rains, the volume of water passing through the river on the third day is 8000+6000
+    = <<8000+6000=14000>>14000 gallons.
+
+    #### 14000'
+- id: gsm8k_923
+  input: Lana is brewing cups of tea for her friends. She has 27 cups, and she divides these into 3 rows.
+    In each row, she creates equal amounts of chamomile and mint tea cups. She then uses the remaining
+    cups to brew a total of 15 cups of cinnamon tea. How many cups of mint tea are in each row?
+  kind: numeric
+  expected:
+  - '2'
+  reference: 'If there are 15 cups of cinnamon tea, then there are a total of 27 – 15 = <<27-15=12>>12
+    cups of chamomile or mint tea.
+
+    As there are equal amounts of chamomile tea and mint tea, there is a total of 12 cups / 2 = <<12/2=6>>6
+    cups of mint tea.
+
+    Dividing these into rows shows that each row holds 6 / 3 = <<6/3=2>>2 cups of mint tea.
+
+    #### 2'
+- id: gsm8k_989
+  input: Emily can peel 6 shrimp a minute and saute 30 shrimp in 10 minutes. How long will it take her
+    to peel and cook 90 shrimp?
+  kind: numeric
+  expected:
+  - '45'
+  reference: 'First find how long it takes Emily to peel the shrimp: 90 shrimp / 6 shrimp/minute = <<90/6=15>>15
+    minutes
+
+    Then find how many batches of shrimp she needs to cook: 90 shrimp / 30 shrimp/batch = <<90/30=3>>3
+    batches
+
+    Then multiply the number of batches by the time per batch to find the total cook time: 3 batches *
+    10 minutes/batch = <<3*10=30>>30 minutes
+
+    Then add the peeling time to find the total time Emily spends: 30 minutes + 15 minutes = <<30+15=45>>45
+    minutes
+
+    #### 45'
+- id: gsm8k_1055
+  input: James has to buy insurance.  Since he had an accident it was 60% more than normal.  The normal
+    cost is $120 a month.  How much does he pay a year?
+  kind: numeric
+  expected:
+  - '2304'
+  reference: 'The insurance is 120*.6=$<<120*.6=72>>72 per month more expensive than normal
+
+    So he paid 120+72=$<<120+72=192>>192 a month
+
+    That means he pays 12*192=$<<12*192=2304>>2304
+
+    #### 2304'
+- id: gsm8k_1121
+  input: In 7 days, Sofie will walk twice as far as Brian. If Sofie plans to walk 10 miles every day,
+    how many miles will Brian walk in seven days?
+  kind: numeric
+  expected:
+  - '35'
+  reference: 'If Sofie walks 10 miles each day, she will walk 7*10 = <<10*7=70>>70 miles in seven days.
+
+    Since Sofie is walking twice as far as Brian, Brian will walk 70/2 = <<70/2=35>>35 miles in seven
+    days.
+
+    #### 35'
+- id: gsm8k_1187
+  input: Jay is making snowballs to prepare for a snowball fight with his sister. He can build 20 snowballs
+    in an hour, but 2 melt every 15 minutes. How long will it take before he has 60 snowballs?
+  kind: numeric
+  expected:
+  - '5'
+  reference: 'Every hour, Jay makes 20 snowballs.
+
+    At the same time, each hour 2 * 60/15 = <<2*60/15=8>>8 snowballs melt.
+
+    This means that each hour, Jay ends up with 20 – 8 = <<20-8=12>>12 more snowballs.
+
+    It will take Jay 60 / 12 = <<60/12=5>>5 hours to create enough snowballs.
+
+    #### 5'
+- id: gsm8k_1253
+  input: Tim spends 6 hours each day at work answering phones.  It takes him 15 minutes to deal with a
+    call.  How many calls does he deal with during his 5 day work week?
+  kind: numeric
+  expected:
+  - '120'
+  reference: 'He spends 6*60=<<6*60=360>>360 minutes dealing with calls
+
+    So he deals with 360/15=<<360/15=24>>24 calls a day
+
+    So he deals with 5*24=<<5*24=120>>120 calls a week
+
+    #### 120'
