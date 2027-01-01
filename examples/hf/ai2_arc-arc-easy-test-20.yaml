@@ -1,0 +1,232 @@
+name: ai2_arc-arc-easy-test-20
+token_budget: 10
+source:
+  dataset: allenai/ai2_arc
+  config: ARC-Easy
+  split: test
+  revision: 210d026faf9955653af8916fad021475a3f00453
+  license: cc-by-sa-4.0
+  url: https://huggingface.co/datasets/allenai/ai2_arc
+  rows_in_split: 2376
+  cases_taken: 20
+  sampling: evenly spaced rows across the split
+  fetched_at: '2027-01-01T02:19:52+00:00'
+  note: science multiple choice (use --config ARC-Challenge for harder)
+cases:
+- id: arc_Mercury_417466
+  input: Which statement best explains why photosynthesis is the foundation of most food webs?
+  kind: mc
+  choices:
+  - Sunlight is the source of energy for nearly all ecosystems.
+  - Most ecosystems are found on land instead of in water.
+  - Carbon dioxide is more available than other gases.
+  - The producers in all ecosystems are plants.
+  expected:
+  - A
+- id: arc_Mercury_7094675
+  input: A beach is formed when sediment is deposited along a shoreline. What would most likely happen
+    if rivers that empty into the ocean were dammed?
+  kind: mc
+  choices:
+  - Less sediment would be deposited along the shoreline.
+  - Beaches would form from different materials.
+  - Sand dunes would become smaller.
+  - Deltas would become larger.
+  expected:
+  - A
+- id: arc_Mercury_SC_416142
+  input: Which would most help pollinators find flowers that are pollinated at night?
+  kind: mc
+  choices:
+  - shape
+  - color
+  - size
+  - fragrance
+  expected:
+  - D
+- id: arc_Mercury_7074988
+  input: Eating food that is undercooked can lead to a disease that affects the digestive system. Which
+    body part is directly affected by the disease?
+  kind: mc
+  choices:
+  - intestines
+  - arteries
+  - nerves
+  - sinuses
+  expected:
+  - A
+- id: arc_MCAS_2011_5_17671
+  input: The Sun is the largest body in the solar system. The Sun is a ___.
+  kind: mc
+  choices:
+  - moon
+  - planet
+  - satellite
+  - star
+  expected:
+  - D
+- id: arc_Mercury_7212625
+  input: What is the smallest particle of an element that still exhibits all the properties of that element?
+  kind: mc
+  choices:
+  - an electron
+  - an atom
+  - a molecule
+  - a proton
+  expected:
+  - B
+- id: arc_NYSEDREGENTS_2013_4_3
+  input: There is a shadow under a tree. Which form of energy must be present for the shadow to occur?
+  kind: mc
+  choices:
+  - heat
+  - light
+  - sound
+  - mechanical
+  expected:
+  - B
+- id: arc_Mercury_7194320
+  input: Cell membranes allow some molecules to move freely across the membrane, while other molecules
+    are restricted. Which term best describes this capability of a cell membrane?
+  kind: mc
+  choices:
+  - semipermeable
+  - impervious
+  - resilient
+  - unyielding
+  expected:
+  - A
+- id: arc_MCAS_2001_8_19
+  input: Use the information below to answer the question. In solid fuel rockets, a fuel mixture is burned
+    and once the mixture starts burning it cannot be stopped. In liquid fuel rockets, there is a tank
+    of fuel and a tank of oxygen. The burning of the fuel can be stopped by preventing the flow of fuel
+    and oxygen into the combustion chamber. Based on this information, which system is more highly developed
+    in liquid fuel rockets than in solid fuel rockets?
+  kind: mc
+  choices:
+  - propulsion
+  - suspension
+  - control
+  - structure
+  expected:
+  - C
+- id: arc_Mercury_SC_405482
+  input: Indigo buntings are birds that nest in Florida during the summer. Male buntings are bright blue
+    in color while females are a dull brown. How does the dull brown color of the female buntings help
+    the species survive?
+  kind: mc
+  choices:
+  - It helps male birds find a mate.
+  - It helps the birds find food more easily.
+  - It helps hide the birds while they sit on their nests.
+  - It helps the birds find the flock when migrating.
+  expected:
+  - C
+- id: arc_Mercury_7235603
+  input: Which current property of our solar system is mainly due to solar emissions occurring soon after
+    the initiation of fusion in the Sun's core?
+  kind: mc
+  choices:
+  - directions of revolution of the planets
+  - directions of rotation of the planets
+  - distribution of moons among the planets
+  - distribution of elements among the planets
+  expected:
+  - D
+- id: arc_MDSA_2007_8_6
+  input: Use The Periodic Table of the Elements and the information below to answer the question. Magnesium
+    metal (Mg) is grayish-white in color and reacts actively with water. Fluorine (F2) is a greenish-yellow
+    gas at room temperature and is a member of the halogen family. These two elements react to produce
+    magnesium fluoride (MgF2), a chemical commonly used in making windows and lenses. How does adding
+    heat energy affect magnesium fluoride (MgF2) molecules?
+  kind: mc
+  choices:
+  - The motion of the molecules stops.
+  - The motion of the molecules increases.
+  - The motion of the molecules decreases.
+  - The motion of the molecules is at a constant rate.
+  expected:
+  - B
+- id: arc_Mercury_7173653
+  input: Machines are often full of moving parts that rub against each other. In machines, a lubricant
+    such as oil is often applied to these moving parts. Why is this oil necessary?
+  kind: mc
+  choices:
+  - to enhance the effectiveness of friction
+  - to increase the efficiency of the machine
+  - to provide an additional source of energy
+  - to produce more thermal energy on the machine
+  expected:
+  - B
+- id: arc_NYSEDREGENTS_2008_8_16
+  input: Which substance do all living things require to survive?
+  kind: mc
+  choices:
+  - blood
+  - water
+  - carbon dioxide
+  - organic soil
+  expected:
+  - B
+- id: arc_Mercury_7267505
+  input: Which of the following are likely to do the most damage to ecosystems along the Rio Grande River?
+  kind: mc
+  choices:
+  - floods
+  - tsunamis
+  - blizzards
+  - earthquakes
+  expected:
+  - A
+- id: arc_Mercury_SC_415363
+  input: Ospreys are birds that eat fish. Where would an osprey most likely live?
+  kind: mc
+  choices:
+  - near a forest
+  - near a marsh
+  - near a desert
+  - near a prairie
+  expected:
+  - B
+- id: arc_Mercury_7213815
+  input: A tick attaches to a deer and consumes blood, harming the deer. This is an example of which type
+    of relationship?
+  kind: mc
+  choices:
+  - predator-prey
+  - mutualism
+  - parasite-host
+  - commensalism
+  expected:
+  - C
+- id: arc_MDSA_2009_8_38
+  input: Heat is applied to a beaker of water, raising the water temperature a few degrees. What happens
+    to the water molecules after heat is applied?
+  kind: mc
+  choices:
+  - The molecules spread apart and move more slowly.
+  - The molecules spread apart and move more quickly.
+  - The molecules come together and move more slowly.
+  - The molecules come together and move more quickly.
+  expected:
+  - B
+- id: arc_Mercury_7267908
+  input: Why is a spacesuit inflated like a balloon?
+  kind: mc
+  choices:
+  - to simulate the air pressure of Earth
+  - to help astronauts float in outer space
+  - to protect astronauts from solar radiation
+  - to provide an oxygen supply for breathing
+  expected:
+  - A
+- id: arc_Mercury_417470
+  input: Which stimulus causes a responding plant to demonstrate phototropism?
+  kind: mc
+  choices:
+  - intensity of light
+  - direction of light
+  - length of day
+  - time of day
+  expected:
+  - B
