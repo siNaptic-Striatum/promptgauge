@@ -1,0 +1,146 @@
+"""Plain-text reports and the JSON shape the dashboard and MCP server read.
+
+The report always groups axes by provenance, so an estimate never sits in the
+same block as a measurement:
+
+    OBSERVED   checked against your answer key, or counted
+    PROXY      behavioral estimates from the text, not model internals
+    PROVIDER   numbers the API returned
+"""
+
+from __future__ import annotations
+
+import json
+import statistics
+
+from .runner import AxisComparison
+from .scoring import AXES, METERS, OBSERVED, PROVIDER, PROXY
+from .stats import PairedBinary, min_detectable_effect, per_case_means, required_cases, variance_split, wilson_ci
+
+HEADINGS = {
+    OBSERVED: "OBSERVED  (measured against your answer key, or counted)",
+    PROXY: "PROXY     (behavioral estimates from the text; NOT model internals)",
+    PROVIDER: "PROVIDER  (reported by the API, passed through)",
+}
+
+
+def _fmt(x: float) -> str:
+    return f"{x:8.3f}" if abs(x) < 1000 else f"{x:8.0f}"
+
+
+def comparison_table(comps: list[AxisComparison], label_a: str, label_b: str, repeats: int) -> str:
+    if not comps:
+        return "(nothing to compare)"
+    n = comps[0].result.n_cases
+    lines = [f"A = {label_a}    B = {label_b}",
+             f"{n} paired cases x {repeats} repeats (repeats averaged inside each case first)", ""]
+    head = f"  {'axis':<18}{'A':>8}{'B':>9}{'B-A':>9}   {'95% CI (t)':<21}{'bootstrap':<21}{'p':>6}  verdict"
+    for prov in (OBSERVED, PROXY, PROVIDER):
+        block = [c for c in comps if c.provenance == prov]
+        if not block:
+            continue
+        lines += [HEADINGS[prov], head]
+        for c in block:
+            r = c.result
+            lines.append(
+                f"  {c.axis:<18}{_fmt(r.mean_a)}{_fmt(r.mean_b)} {_fmt(r.diff)}   "
+                f"[{r.t_lo:7.3f}, {r.t_hi:7.3f}]   [{r.boot_lo:7.3f}, {r.boot_hi:7.3f}]   {r.p_value:5.3f}  {c.verdict}"
+            )
+        lines.append("")
+    return "\n".join(lines)
+
+
+def planning_notes(comps: list[AxisComparison], scores_a: dict, scores_b: dict, axis: str = "correctness") -> str:
+    """What the data says about the experiment itself: is it big enough?"""
+    c = next((x for x in comps if x.axis == axis), None)
+    if c is None:
+        return ""
+    r = c.result
+    out = [f"Planning ({axis}):"]
+    mde = min_detectable_effect(r.sd_diff, r.n_cases)
+    out.append(f"  With {r.n_cases} cases, the smallest difference you can reliably detect is about {mde:.3f} "
+               f"(80% power, 95% level).")
+    if c.verdict == "can't tell" and abs(r.diff) > 0 and r.sd_diff > 0:
+        need = required_cases(r.sd_diff, abs(r.diff))
+        out.append(f"  If the true difference is really {r.diff:+.3f}, you would need about {need} cases to see it.")
+    split = variance_split(scores_a[axis])
+    out.append(f"  Variance: between cases {split.between_case:.3f}, within repeats {split.within_case:.3f} -> {split.advice}.")
+    # Wilson intervals for each prompt alone, on the per-case pass rate.
+    for name, s in (("A", scores_a), ("B", scores_b)):
+        vals = [v for vs in s[axis].values() for v in vs]
+        w = wilson_ci(sum(vals), len(vals))
+        out.append(f"  {name} pass rate over all {len(vals)} answers: {w.estimate:.3f} (Wilson 95% [{w.lo:.3f}, {w.hi:.3f}])"
+                   " - per-answer, so narrower than the paired interval above; use it for scale, not the verdict")
+    return "\n".join(out)
+
+
+def binary_note(pb: PairedBinary | None) -> str:
+    """One block for the pass/fail view of correctness: McNemar exact + Newcombe 95%."""
+    if pb is None:
+        return ""
+    verdict = {"B higher": "B better", "A higher": "A better"}.get(pb.direction, "can't tell")
+    return (f"Pass/fail per case (majority of repeats), {pb.n} cases:\n"
+            f"  both right {pb.both}, only A right {pb.a_only}, only B right {pb.b_only}, both wrong {pb.neither}\n"
+            f"  A {pb.p_a:.3f}  B {pb.p_b:.3f}  B-A {pb.diff:+.3f}  Newcombe 95% [{pb.lo:.3f}, {pb.hi:.3f}]  "
+            f"McNemar exact p={pb.p_value:.3f}  -> {verdict}\n"
+            f"  Only the {pb.a_only + pb.b_only} flipped cases carry evidence here.")
+
+
+def run_summary(scores: dict[str, dict[str, list[float]]]) -> str:
+    lines = []
+    for prov in (OBSERVED, PROXY, PROVIDER):
+        block = [a for a in AXES if AXES[a].provenance == prov and a in scores]
+        if not block:
+            continue
+        lines.append(HEADINGS[prov])
+        for a in block:
+            m = statistics.fmean(per_case_means(scores[a]).values())
+            lines.append(f"  {a:<18}{_fmt(m)}   {AXES[a].description}")
+        lines.append("")
+    return "\n".join(lines)
+
+
+def meters_table(summaries: list[tuple[str, dict]]) -> str:
+    """The four meters, one row each, one column per run. Each cell is that meter's own
+    mean [95% CI] (n cases). There is no total row, on purpose."""
+    lines = ["METERS  (each with its own 95% interval; never added into one score)"]
+    head = f"  {'meter':<20}" + "".join(f"{lbl[:30]:<32}" for lbl, _ in summaries)
+    lines.append(head)
+    for m in METERS:
+        row = f"  {m:<20}"
+        for _, summ in summaries:
+            iv = summ.get(m)
+            # every meter lives in [0, 1]; a t-interval can spill past the ends, so clip it for display
+            cell = ("not stated" if iv is None else
+                    f"{iv.estimate:.3f} [{max(0.0, iv.lo):.3f}, {min(1.0, iv.hi):.3f}] n={iv.n}")
+            row += f"{cell:<32}"
+        lines.append(row + f"  {AXES[m].provenance}")
+    lines.append("  confidence shows only when the prompt asks the model to state one "
+                 "(enhancer: uncertainty option B).")
+    return "\n".join(lines)
+
+
+def to_json(comps: list[AxisComparison], run_a: int, run_b: int, binary: PairedBinary | None = None) -> str:
+    """Machine-readable result (the dashboard and the MCP server read this shape)."""
+    return json.dumps(to_dict(comps, run_a, run_b, binary), indent=2)
+
+
+def to_dict(comps: list[AxisComparison], run_a: int, run_b: int, binary: PairedBinary | None = None) -> dict:
+    d = {
+        "run_a": run_a, "run_b": run_b,
+        "axes": [{
+            "axis": c.axis, "provenance": c.provenance, "good_direction": AXES[c.axis].direction,
+            "n_cases": c.result.n_cases, "mean_a": c.result.mean_a, "mean_b": c.result.mean_b,
+            "diff": c.result.diff, "sd_diff": c.result.sd_diff, "ci_t": [c.result.t_lo, c.result.t_hi],
+            "ci_bootstrap": [c.result.boot_lo, c.result.boot_hi], "p_value": c.result.p_value,
+            "verdict": c.verdict,
+        } for c in comps],
+    }
+    if binary is not None:
+        d["correctness_pass_fail"] = {
+            "n_cases": binary.n, "both": binary.both, "a_only": binary.a_only, "b_only": binary.b_only,
+            "neither": binary.neither, "p_a": binary.p_a, "p_b": binary.p_b, "diff": binary.diff,
+            "newcombe_95": [binary.lo, binary.hi], "mcnemar_exact_p": binary.p_value,
+            "direction": binary.direction,
+        }
+    return d

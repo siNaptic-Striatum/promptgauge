@@ -1,0 +1,94 @@
+"""Check the hand-written statistics against known textbook values."""
+
+import math
+
+import pytest
+
+from promptgauge import stats
+
+
+def test_t_ppf_matches_tables():
+    # Standard t-table values.
+    assert stats.t_ppf(0.975, 9) == pytest.approx(2.262, abs=1e-3)
+    assert stats.t_ppf(0.975, 14) == pytest.approx(2.145, abs=1e-3)
+    assert stats.t_ppf(0.975, 1000) == pytest.approx(1.962, abs=1e-3)
+
+
+def test_t_cdf_symmetry():
+    assert stats.t_cdf(0.0, 5) == pytest.approx(0.5)
+    assert stats.t_cdf(1.3, 7) + stats.t_cdf(-1.3, 7) == pytest.approx(1.0)
+
+
+def test_wilson_known_value():
+    # 8 of 10: Wilson 95% interval is about [0.490, 0.943].
+    w = stats.wilson_ci(8, 10)
+    assert w.lo == pytest.approx(0.490, abs=2e-3)
+    assert w.hi == pytest.approx(0.943, abs=2e-3)
+
+
+def test_wilson_stays_in_bounds_at_extremes():
+    assert stats.wilson_ci(0, 5).lo == pytest.approx(0.0, abs=1e-12)
+    assert stats.wilson_ci(5, 5).hi == pytest.approx(1.0, abs=1e-12)
+    assert stats.wilson_ci(5, 5).lo > 0.4
+
+
+def test_bootstrap_contains_mean():
+    vals = [0.1, 0.4, 0.35, 0.8, 0.5, 0.45, 0.6]
+    b = stats.bootstrap_ci(vals, seed=1)
+    assert b.lo < sum(vals) / len(vals) < b.hi
+
+
+def test_paired_detects_clear_improvement():
+    a = {f"c{i}": [0.0, 0.0, 0.0] for i in range(12)}
+    b = {f"c{i}": [1.0, 1.0, 0.0] if i % 4 else [1.0, 1.0, 1.0] for i in range(12)}
+    r = stats.paired_compare(a, b)
+    assert r.direction == "B higher"
+    assert r.t_lo > 0 and r.p_value < 0.001
+
+
+def test_paired_identical_is_cant_tell():
+    a = {f"c{i}": [float(i % 2)] * 3 for i in range(10)}
+    r = stats.paired_compare(a, dict(a))
+    assert r.diff == 0 and r.direction == "can't tell"
+
+
+def test_paired_uses_only_shared_cases():
+    a = {"x": [1.0], "y": [0.0], "only_a": [1.0]}
+    b = {"x": [1.0], "y": [1.0], "only_b": [0.0]}
+    assert stats.paired_compare(a, b).n_cases == 2
+
+
+def test_pairing_beats_unpaired_when_cases_differ_in_difficulty():
+    # Case difficulty varies a lot, but B is consistently +0.1 on every case.
+    a = {f"c{i}": [i / 20] for i in range(15)}
+    b = {f"c{i}": [i / 20 + 0.1] for i in range(15)}
+    r = stats.paired_compare(a, b)
+    assert r.direction == "B higher"  # unpaired intervals would overlap heavily
+
+
+def test_required_cases_formula():
+    # ((1.96 + 0.8416) * 0.3 / 0.1)^2 = 70.6 -> at least 71, t-correction adds a little
+    n = stats.required_cases(0.3, 0.1)
+    assert 71 <= n <= 75
+    assert stats.required_cases(0.3, 0.2) < n  # bigger effect -> fewer cases
+
+
+def test_mde_shrinks_with_n():
+    assert stats.min_detectable_effect(0.3, 100) < stats.min_detectable_effect(0.3, 10)
+    assert math.isinf(stats.min_detectable_effect(0.3, 1))
+
+
+def test_holm_adjust():
+    # p = [0.01, 0.04, 0.03], m = 3. Sorted: 0.01*3 = 0.03, 0.03*2 = 0.06, 0.04*1 = 0.04
+    # -> made non-decreasing -> [0.03, 0.06, 0.06] in the original order.
+    assert stats.holm_adjust([0.01, 0.04, 0.03]) == pytest.approx([0.03, 0.06, 0.06])
+    assert stats.holm_adjust([0.9, 0.8]) == pytest.approx([1.0, 1.0])
+
+
+def test_variance_split_advice():
+    # Repeats agree perfectly, cases differ -> add cases.
+    s = {"a": [1.0, 1.0, 1.0], "b": [0.0, 0.0, 0.0], "c": [1.0, 1.0, 1.0]}
+    assert "add more cases" in stats.variance_split(s).advice
+    # Repeats disagree, case means equal -> more repeats.
+    s2 = {"a": [1.0, 0.0], "b": [0.0, 1.0]}
+    assert "more repeats" in stats.variance_split(s2).advice
