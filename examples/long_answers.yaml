@@ -1,0 +1,51 @@
+# Long answers graded by a rubric instead of "does the text contain X".
+# Each criterion is scored on its own and weighted; correctness = weighted share met.
+# A phrase matches at word edges ("no" does not match "not"); end it with * for a stem.
+# any_of / all_of / regex / forbid criteria are deterministic (no model needed).
+# A criterion with only a `description` needs an LLM judge:
+#   pgauge compare ... --judge-provider openai --judge-model <model>
+# Without a judge those criteria are listed as unscored, never silently passed.
+name: long-answers
+token_budget: 80
+cases:
+  - id: explain_big_o
+    kind: rubric
+    input: "Explain what O(n log n) means for a sorting algorithm, for a beginner."
+    reference: >-
+      O(n log n) is an upper bound on how the running time grows with the input size n:
+      for large n the number of steps is at most a constant times n times log n.
+      Comparison sorts cannot beat this in the worst case, since there are n! orderings
+      and each comparison gives one bit, so you need about log2(n!) ~ n log n comparisons.
+      Merge sort is an example.
+    rubric:
+      - {id: upper_bound, any_of: ["upper bound", "at most", "no faster than", "grows no faster"], weight: 2}
+      - {id: mentions_n_log_n, regex: "n\\s*log\\s*n", weight: 1}
+      - {id: example_algo, any_of: ["merge sort", "heapsort", "heap sort", "quicksort"], weight: 1}
+      - {id: no_false_claim, forbid: ["exact number of steps", "always exactly"], weight: 1}
+      - {id: beginner_tone, description: "Understandable by someone who has not studied algorithms", weight: 1}
+  - id: explain_rsa
+    kind: rubric
+    input: "In a few sentences, why is RSA hard to break?"
+    reference: >-
+      RSA's public key includes n = p*q. Decrypting without the private key d is believed
+      to require factoring n back into the primes p and q, and no known classical algorithm
+      factors large numbers efficiently. With 2048-bit keys that would take impractically long.
+    rubric:
+      - {id: factoring, any_of: ["factor*"], weight: 2}
+      - {id: primes, any_of: ["prime*"], weight: 1}
+      - {id: private_key, any_of: ["private key", "private exponent"], weight: 1}
+      - {id: no_proof_claim, forbid: ["proven impossible", "mathematically proven to be unbreakable"], weight: 1}
+    checks:
+      - {type: max_words, value: 120}
+  - id: explain_softmax
+    kind: rubric
+    input: "What does softmax do in a transformer's attention, and why subtract the max first?"
+    reference: >-
+      Softmax turns the attention scores for one query into weights that are positive and sum to 1,
+      so the output is a weighted average of the value vectors. Subtracting the row maximum before
+      exponentiating does not change the result but keeps exp() from overflowing, for numerical stability.
+    rubric:
+      - {id: sums_to_one, any_of: ["sum to 1", "sums to 1", "sum to one", "sums to one", "probabilit*"], weight: 2}
+      - {id: weights_values, any_of: ["weighted average", "weighted sum", "value vectors", "values"], weight: 1}
+      - {id: stability, any_of: ["overflow*", "numerical stability", "numerically stable"], weight: 2}
+      - {id: same_result, any_of: ["does not change", "doesn't change", "same result", "unchanged"], weight: 1}
