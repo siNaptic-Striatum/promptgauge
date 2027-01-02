@@ -105,6 +105,7 @@ def test_constant_nonbinary_differences_do_not_claim_zero_uncertainty():
     assert r.p_value is None
     assert r.t_lo is r.t_hi is r.boot_lo is r.boot_hi is None
     assert r.direction == "can't tell"
+    assert r.no_spread is True
 
 
 def test_pairing_beats_unpaired_when_cases_differ_in_difficulty():
@@ -113,6 +114,14 @@ def test_pairing_beats_unpaired_when_cases_differ_in_difficulty():
     b = {f"c{i}": [i / 20 + 0.1 + (i % 4) * 0.005] for i in range(15)}
     r = stats.paired_compare(a, b)
     assert r.direction == "B higher"  # unpaired intervals would overlap heavily
+
+
+def test_identical_numeric_scores_match_binary_no_change_p_value():
+    binary = stats.paired_compare({"a": [0.0], "b": [1.0]}, {"a": [0.0], "b": [1.0]})
+    numeric = stats.paired_compare({"a": [12.0], "b": [37.0]}, {"a": [12.0], "b": [37.0]})
+    assert binary.p_value == numeric.p_value == 1.0
+    assert numeric.diff == 0
+    assert numeric.no_spread is True
 
 
 def test_required_cases_formula():

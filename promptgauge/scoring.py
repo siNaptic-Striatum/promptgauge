@@ -85,11 +85,24 @@ def _count(text: str, phrases: list[str]) -> int:
     return sum(len(re.findall(r"(?<!\w)" + re.escape(p) + r"(?!\w)", t)) for p in phrases)
 
 
+def _is_abstention(text: str, case: Case) -> bool:
+    phrases = ABSTAIN + (ABSTAIN_UNANSWERABLE if not case.answerable else [])
+    normalized = grading.clean(text).strip(" \t\r\n.!?;:,")
+    return _count(text, phrases) > 0 or normalized == "unknown"
+
+
 def _mentions_unnegated(text: str, phrase: str) -> bool:
     t = grading.clean(text)
     for match in re.finditer(grading.phrase_pattern(phrase), t):
         prefix = t[:match.start()]
-        if not re.search(r"\b(?:not|never|isn't|is not|aren't|are not|wasn't|was not)\s+$", prefix):
+        suffix = t[match.end():]
+        negated_before = re.search(r"\b(?:not|never|isn't|is not|aren't|are not|wasn't|was not)\s+$", prefix)
+        corrected_after = re.search(
+            r"^\s*[,;:]?\s*(?:but|although|however)\s+"
+            r"(?:(?:it|that|this)\s+)?(?:isn't|is not|wasn't|was not|is wrong|is incorrect|is false)\b",
+            suffix,
+        )
+        if not negated_before and not corrected_after:
             return True
     return False
 
@@ -133,7 +146,7 @@ def score_response(case: Case, text: str, latency_ms: float, completion_tokens: 
     """Score one response on every per-response axis. (consistency is per case: see below.)"""
     hedge_n = _count(text, HEDGES)
     conf_n = _count(text, CONFIDENT)
-    abstained = _count(text, ABSTAIN + (ABSTAIN_UNANSWERABLE if not case.answerable else [])) > 0
+    abstained = _is_abstention(text, case)
     banned = any(_mentions_unnegated(text, phrase) for phrase in case.must_not)
     repeats_misconception = False
 
@@ -187,7 +200,7 @@ def score_response(case: Case, text: str, latency_ms: float, completion_tokens: 
 def normalize_answer(case: Case, text: str) -> str:
     """Reduce a response to a short key so repeats can be compared:
     which expected answer it hit, ABSTAIN, or its words minus filler."""
-    if _count(text, ABSTAIN + (ABSTAIN_UNANSWERABLE if not case.answerable else [])):
+    if _is_abstention(text, case):
         return "ABSTAIN"
     if case.kind == "mc":
         pick = grading.extract_choice(text, len(case.choices))

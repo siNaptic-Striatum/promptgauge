@@ -158,6 +158,7 @@ class PairedResult:
     boot_hi: float | None
     p_value: float | None  # two-sided paired t-test; None when fewer than 2 cases
     direction: str       # "B higher", "A higher", or "can't tell"
+    no_spread: bool = False
 
 
 def per_case_means(scores: dict[str, list[float]]) -> dict[str, float]:
@@ -187,7 +188,8 @@ def paired_compare(a: dict[str, list[float]], b: dict[str, list[float]],
     if all(math.isclose(value, d[0], rel_tol=1e-12, abs_tol=1e-15) for value in d):
         return PairedResult(n, statistics.fmean(ma[c] for c in shared),
                             statistics.fmean(mb[c] for c in shared), statistics.fmean(d), 0.0,
-                            None, None, None, None, None, "can't tell")
+                            None, None, None, None, 1.0 if d[0] == 0 else None,
+                            "can't tell", True)
     sd = statistics.stdev(d)
     tint = mean_ci_t(d, level)
     bint = bootstrap_ci(d, level, seed=seed)
