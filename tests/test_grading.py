@@ -43,6 +43,8 @@ def test_exact(text, exp, want):
 @pytest.mark.parametrize("text,want", [
     ("B", "B"), ("b", None), ("(C)", "C"), ("Answer: D", "D"), ("The answer is (A).", "A"),
     ("answer is c", "C"), ("A. Paris", "A"), ("I think (B) fits best", "B"),
+    ("C is correct", "C"), ("A Paris", "A"),
+    ("I would pick B over A.", "B"),
     ("Because the answer depends", None),   # the word "answer" followed by prose is not a pick
     ("The answer is a good one", None),
     ("A good pick here is C.", "C"),

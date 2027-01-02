@@ -75,6 +75,26 @@ def test_perfect_binary_flip_uses_exact_mcnemar():
     assert r.t_hi == pytest.approx(1.0)
 
 
+def test_perfect_downward_binary_flip_uses_exact_mcnemar():
+    a = {f"c{i}": [1.0] for i in range(3)}
+    b = {f"c{i}": [0.0] for i in range(3)}
+    r = stats.paired_compare(a, b)
+    assert r.p_value == pytest.approx(0.25)
+    assert r.direction == "A higher"
+    assert r.t_lo == pytest.approx(-1.0)
+    assert r.t_hi is not None and -1.0 < r.t_hi < 0
+
+
+def test_binary_shortcut_requires_binary_scores_not_unit_differences():
+    a = {"c1": [100.0], "c2": [200.0], "c3": [300.0]}
+    b = {"c1": [101.0], "c2": [201.0], "c3": [301.0]}
+    r = stats.paired_compare(a, b)
+    assert r.mean_a == pytest.approx(200.0)
+    assert r.mean_b == pytest.approx(201.0)
+    assert r.diff == pytest.approx(1.0)
+    assert r.p_value == pytest.approx(0.0)
+
+
 def test_pairing_beats_unpaired_when_cases_differ_in_difficulty():
     # Case difficulty varies a lot, but B is consistently +0.1 on every case.
     a = {f"c{i}": [i / 20] for i in range(15)}
