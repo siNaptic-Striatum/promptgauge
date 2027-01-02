@@ -94,3 +94,24 @@ def test_consistency():
 def test_every_axis_has_a_provenance_label():
     assert {a.provenance for a in AXES.values()} <= {"observed", "proxy", "provider"}
     assert AXES["hedging"].provenance == "proxy"  # estimates are never labeled observed
+
+
+def test_token_certainty_survives_junk_logprobs():
+    # Provider junk must not crash scoring, report certainty above 1, or
+    # store a junk scale: impossible logprobs (non-finite, or a positive
+    # mean) make both axes not estimable, so they are omitted rather than
+    # silently dropping tokens or capping.
+    for junk in ([1000.0], [1e308, 1e308],
+                 [float("inf"), float("nan")], [-0.5, float("nan")],
+                 [-0.5, float("-inf")]):
+        s = score_response(CAP, "Canberra.", 100, 5, logprobs=junk)
+        assert "token_certainty" not in s and "mean_logprob" not in s, junk
+    # Huge-but-representable negative means must not crash the scaled mean.
+    s = score_response(CAP, "Canberra.", 100, 5, logprobs=[-1e308, -1e308])
+    assert s["mean_logprob"] == -1e308 and s["token_certainty"] == 0.0
+    # Legitimate values still score, including the boundary mean of 0.
+    s = score_response(CAP, "Canberra.", 100, 5, logprobs=[-0.5, -1.5])
+    assert s["mean_logprob"] == -1.0
+    assert 0 < s["token_certainty"] < 1
+    s = score_response(CAP, "Canberra.", 100, 5, logprobs=[0.0, 0.0])
+    assert s["mean_logprob"] == 0.0 and s["token_certainty"] == 1.0
