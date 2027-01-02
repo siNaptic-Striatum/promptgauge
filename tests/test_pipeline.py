@@ -4,6 +4,8 @@ import json
 import urllib.request
 from pathlib import Path
 
+import pytest
+
 from promptgauge import cli, db, enhancer, history_hints, runner
 from promptgauge.providers import MockProvider, OpenAICompatibleProvider
 from promptgauge.suite import Prompt, load_prompt, load_suite
@@ -21,6 +23,38 @@ def test_suite_loading():
     s = load_suite(EX / "suite.yaml")
     assert len(s.cases) == 15 and sum(not c.answerable for c in s.cases) == 3
     assert len(load_suite(EX / "suite_small.json").cases) == 3
+
+
+def test_suite_rejects_malformed_case_fields(tmp_path):
+    suite_path = tmp_path / "bad.json"
+    suite_path.write_text(json.dumps({"cases": [{"id": "bad", "input": "q", "expected": "answer"}]}))
+    with pytest.raises(ValueError, match="expected must be a list of strings"):
+        load_suite(suite_path)
+
+    suite_path.write_text(json.dumps({"cases": [{"id": "bad", "input": "q", "answerable": "false"}]}))
+    with pytest.raises(ValueError, match="answerable must be a boolean"):
+        load_suite(suite_path)
+
+
+@pytest.mark.parametrize(
+    ("data", "message"),
+    [
+        ({"cases": []}, "cases must be a non-empty list"),
+        ({"cases": [{"id": "ok", "input": "q"}], "token_budget": 0}, "token_budget must be a positive integer"),
+    ],
+)
+def test_suite_rejects_invalid_evaluation_configuration(tmp_path, data, message):
+    suite_path = tmp_path / "bad.json"
+    suite_path.write_text(json.dumps(data))
+    with pytest.raises(ValueError, match=message):
+        load_suite(suite_path)
+
+
+def test_repeats_must_be_positive_before_writing_a_run(tmp_path):
+    suite, _, conn = _setup(tmp_path)
+    with pytest.raises(ValueError, match="repeats must be a positive integer"):
+        runner.run_prompt(conn, suite, load_prompt(EX / "prompts" / "baseline.txt"), None, repeats=0)
+    assert conn.execute("SELECT COUNT(*) FROM runs").fetchone()[0] == 0
 
 
 def test_mock_is_deterministic():

@@ -75,15 +75,15 @@ def _run_means(conn: sqlite3.Connection, suite: str, axis: str) -> list[tuple[st
 
 
 def line_lifts(conn: sqlite3.Connection, suite: str, axis: str = "correctness") -> list[LineStat]:
-    runs = _run_means(conn, suite, axis)
-    all_lines = sorted({ln for text, _ in runs for ln in split_lines(text)})
+    runs = [(set(split_lines(text)), score) for text, score in _run_means(conn, suite, axis)]
+    all_lines = sorted({line for lines, _ in runs for line in lines})
     stats = []
-    for ln in all_lines:
-        with_ = [m for text, m in runs if ln in split_lines(text)]
-        without = [m for text, m in runs if ln not in split_lines(text)]
+    for line in all_lines:
+        with_ = [score for lines, score in runs if line in lines]
+        without = [score for lines, score in runs if line not in lines]
         if not with_ or not without:
             continue  # no contrast -> no evidence either way
-        stats.append(LineStat(ln, tag_line(ln), statistics.fmean(with_) - statistics.fmean(without),
+        stats.append(LineStat(line, tag_line(line), statistics.fmean(with_) - statistics.fmean(without),
                               len(with_), len(without)))
     return sorted(stats, key=lambda s: s.lift, reverse=True)
 

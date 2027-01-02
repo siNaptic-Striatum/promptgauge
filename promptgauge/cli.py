@@ -73,6 +73,16 @@ def _banner(title: str) -> None:
     print("\n" + "=" * 78 + f"\n{title}\n" + "=" * 78)
 
 
+def _positive_int(value: str) -> int:
+    try:
+        parsed = int(value)
+    except ValueError:
+        raise argparse.ArgumentTypeError("must be a positive integer") from None
+    if parsed < 1:
+        raise argparse.ArgumentTypeError("must be a positive integer")
+    return parsed
+
+
 def _print_alerts(prev, alerts, prefix: str = "") -> None:
     if prev is None:
         print(f"{prefix}No earlier run of this prompt name on this suite and model: no regression check yet.")
@@ -100,7 +110,7 @@ def _add_common(p: argparse.ArgumentParser, needs_suite: bool = True) -> None:
     p.add_argument("--max-tokens", type=int, help="cap output tokens (anthropic defaults to 512)")
     p.add_argument("--base-url", help="e.g. http://localhost:8000/v1 (default: $OPENAI_BASE_URL or OpenAI)")
     p.add_argument("--temperature", type=float, default=0.7)
-    p.add_argument("--repeats", type=int, default=3, help="runs per case (default 3)")
+    p.add_argument("--repeats", type=_positive_int, default=3, help="runs per case (default 3)")
     p.add_argument("--seed", type=int, default=0, help="mock provider seed")
     p.add_argument("--judge-provider", choices=PROVIDERS, help="LLM judge for description-only rubric criteria")
     p.add_argument("--judge-model", help="model for the judge")

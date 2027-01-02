@@ -80,6 +80,15 @@ def test_unknown_dataset_is_refused():
         hf_datasets.build_suite("someone/else", 3)
 
 
+@pytest.mark.parametrize("n", [0, -1])
+def test_hf_sample_requires_positive_case_count(n):
+    def should_not_fetch(*args):
+        raise AssertionError("invalid sample size should fail before making a request")
+
+    with pytest.raises(ValueError, match="n must be a positive integer"):
+        hf_datasets.sample("openai/gsm8k", n, fetch=should_not_fetch)
+
+
 @pytest.mark.parametrize("path", sorted((EXAMPLES / "hf").glob("*.yaml")), ids=lambda p: p.stem)
 def test_shipped_hf_suites_load_and_say_where_they_came_from(path, tmp_path):
     raw = yaml.safe_load(path.read_text())

@@ -122,6 +122,8 @@ def sample(dataset: str, n: int, config: str | None = None, split: str | None = 
            fetch: Callable = fetch_rows) -> tuple[list[dict], int, Adapter]:
     """n cases from rows at evenly spaced offsets (2n candidate offsets, even ones first).
     Balanced adapters take at most one case of each class from each 10-row page."""
+    if isinstance(n, bool) or not isinstance(n, int) or n < 1:
+        raise ValueError("n must be a positive integer")
     ad = ADAPTERS[dataset]
     config, split = config or ad.config, split or ad.split
     _, total = fetch(dataset, config, split, 0, 1)

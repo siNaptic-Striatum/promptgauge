@@ -106,29 +106,58 @@ def load_suite(path: str | Path) -> Suite:
     path = Path(path)
     raw = path.read_text(encoding="utf-8")
     data = json.loads(raw) if path.suffix.lower() == ".json" else yaml.safe_load(raw)
+    if not isinstance(data, dict):
+        raise ValueError("suite must be a mapping")
+    if not isinstance(data.get("cases"), list) or not data["cases"]:
+        raise ValueError("suite cases must be a non-empty list")
+    token_budget = data.get("token_budget", 60)
+    if isinstance(token_budget, bool) or not isinstance(token_budget, int) or token_budget < 1:
+        raise ValueError("suite token_budget must be a positive integer")
     cases = [_case(c) for c in data["cases"]]
     ids = [c.id for c in cases]
     if len(ids) != len(set(ids)):
         raise ValueError("case ids must be unique")
     return Suite(name=data.get("name", path.stem), cases=cases,
-                 token_budget=int(data.get("token_budget", 60)), source=data.get("source"))
+                 token_budget=token_budget, source=data.get("source"))
 
 
 def _case(c: dict) -> Case:
+    if not isinstance(c, dict):
+        raise ValueError("each suite case must be a mapping")
+    case_id = str(c.get("id", ""))
+    if not case_id:
+        raise ValueError("each suite case needs a non-empty id")
+    if not isinstance(c.get("input"), str):
+        raise ValueError(f"case {case_id}: input must be a string")
+    answerable = c.get("answerable", True)
+    if not isinstance(answerable, bool):
+        raise ValueError(f"case {case_id}: answerable must be a boolean")
+
+    def string_list(field: str) -> list[str]:
+        value = c.get(field, [])
+        if not isinstance(value, list) or any(not isinstance(item, str) for item in value):
+            raise ValueError(f"case {case_id}: {field} must be a list of strings")
+        return value
+
+    rubric, checks = c.get("rubric", []), c.get("checks", [])
+    if not isinstance(rubric, list) or any(not isinstance(item, dict) for item in rubric):
+        raise ValueError(f"case {case_id}: rubric must be a list of mappings")
+    if not isinstance(checks, list) or any(not isinstance(item, dict) for item in checks):
+        raise ValueError(f"case {case_id}: checks must be a list of mappings")
     kind = c.get("kind", "contains")
     if kind not in KINDS:
         raise ValueError(f"case {c.get('id')}: unknown kind {kind!r} (use one of {sorted(KINDS)})")
     case = Case(
-        id=str(c["id"]),
+        id=case_id,
         input=c["input"],
-        expected=[str(e) for e in c.get("expected", [])],
-        answerable=bool(c.get("answerable", True)),
-        must_not=list(c.get("must_not", [])),
+        expected=string_list("expected"),
+        answerable=answerable,
+        must_not=string_list("must_not"),
         kind=kind,
-        choices=[str(x) for x in c.get("choices", [])],
+        choices=string_list("choices"),
         reference=c.get("reference", ""),
-        rubric=list(c.get("rubric", [])),
-        checks=list(c.get("checks", [])),
+        rubric=rubric,
+        checks=checks,
     )
     if kind == "mc" and (not case.choices or not case.expected):
         raise ValueError(f"case {case.id}: kind mc needs choices and expected: [letter]")

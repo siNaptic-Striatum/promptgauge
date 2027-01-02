@@ -17,6 +17,8 @@ def run_prompt(conn: sqlite3.Connection, suite: Suite, prompt: Prompt, provider,
     """Execute every case `repeats` times with one prompt. Returns the new run id.
     `judge` (grading.LLMJudge) scores description-only rubric criteria; keep it the
     same for every run you intend to compare."""
+    if isinstance(repeats, bool) or not isinstance(repeats, int) or repeats < 1:
+        raise ValueError("repeats must be a positive integer")
     versions.record(conn, prompt.name, prompt.text, note="auto-recorded on first run")
     prompt_id = db.get_or_create(conn, "prompts", {"name": prompt.name, "sha": prompt.sha}, {"text": prompt.text})
     model_id = db.get_or_create(conn, "models", {"provider": provider.name, "name": provider.model})
