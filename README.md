@@ -156,7 +156,7 @@ pgauge dashboard --db promptgauge.db                  # http://127.0.0.1:8765, r
 pgauge report --db promptgauge.db --a 1 --b 2 --html report.html   # one static file, zero JS
 ```
 
-Each axis shows a verdict badge (`B better` / `A better` / `can't tell` / neutral), the 95% interval for B−A plotted around zero, a provenance chip (`OBSERVED` / `PROXY` / `PROVIDER`), and "need ~N cases" when it can't call a winner yet. The four meters get separate interval bars. Correctness also shows pass/fail with McNemar's exact p and a Newcombe 95% interval. Set `PG_DASHBOARD_TOKEN` before exposing it beyond localhost.
+Each axis shows a verdict badge (`B better` / `A better` / `can't tell` / neutral), the 95% interval for B−A plotted around zero, a provenance chip (`OBSERVED` / `PROXY` / `PROVIDER`), and "need ~N cases" when it can't call a winner yet. The four meters get separate interval bars. Correctness also shows pass/fail with McNemar's exact p and a Newcombe 95% interval. Binding beyond localhost requires `PG_DASHBOARD_TOKEN` (the dashboard refuses to start without one); sign in through the login form — tokens in URLs (`?token=`) are not accepted. The Docker Compose dashboard binds `0.0.0.0` in-container, so set `PG_DASHBOARD_TOKEN` before `docker compose up dashboard`.
 
 ## MCP server (v0.3)
 
