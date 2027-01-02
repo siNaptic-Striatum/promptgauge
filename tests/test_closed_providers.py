@@ -119,6 +119,17 @@ def test_retry_on_429_then_success(stub, monkeypatch):
     assert len(stub.requests) == 3
 
 
+def test_409_is_not_retried(stub, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", KEY)
+    stub.replies += [(409, {"error": "conflict"}), (200, OPENAI_OK)]
+    p = OpenAICompatibleProvider(model="m", base_url=stub.url)
+    monkeypatch.setattr("promptgauge.providers.time.sleep", lambda s: None)
+    with pytest.raises(ProviderError) as ei:
+        p.complete("Q", CASE, 0)
+    assert ei.value.status == 409
+    assert len(stub.requests) == 1
+
+
 def test_error_message_is_redacted(stub, monkeypatch):
     """A server that echoes the key back in its error must not get it into our exception."""
     monkeypatch.setenv("ANTHROPIC_API_KEY", KEY)

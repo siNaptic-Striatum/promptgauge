@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -145,6 +146,18 @@ def _case(c: dict) -> Case:
     rubric, checks = c.get("rubric", []), c.get("checks", [])
     if not isinstance(rubric, list) or any(not isinstance(item, dict) for item in rubric):
         raise ValueError(f"case {case_id}: rubric must be a list of mappings")
+    rubric_ids = set()
+    for i, criterion in enumerate(rubric):
+        cid = criterion.get("id", f"c{i + 1}")
+        if not isinstance(cid, str) or not cid:
+            raise ValueError(f"case {case_id}: rubric criterion id must be a non-empty string")
+        if cid in rubric_ids:
+            raise ValueError(f"case {case_id}: duplicate rubric criterion id {cid!r}")
+        rubric_ids.add(cid)
+        weight = criterion.get("weight", 1)
+        if (isinstance(weight, bool) or not isinstance(weight, (int, float))
+                or not math.isfinite(float(weight)) or weight <= 0):
+            raise ValueError(f"case {case_id}: rubric weights must be positive numbers")
     if not isinstance(checks, list) or any(not isinstance(item, dict) for item in checks):
         raise ValueError(f"case {case_id}: checks must be a list of mappings")
     reference = c.get("reference", "")

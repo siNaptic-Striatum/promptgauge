@@ -25,6 +25,7 @@ from __future__ import annotations
 import json
 import re
 import string
+import math
 from dataclasses import dataclass, field
 
 from .suite import Case
@@ -77,8 +78,9 @@ def extract_choice(text: str, n_choices: int) -> str | None:
         # "Answer: B", "answer is (b)." -- the letter must end the reply or be followed by
         # punctuation, so "the answer is a good one" is not read as A.
         rf"(?i:answer)\s*(?:is|:)?\s*\(?((?i:{L}))(?:\)|(?=\s*$|[.:,\]]))",
-        rf"^\s*\(?({L})\)?(?:[.):\s]|$)",                       # "B", "B.", "(B) Paris"
+        rf"^\s*\(?({L})\)?(?:[.):]|$)",                         # "B", "B.", "(B) Paris"
         rf"\(({L})\)",                                          # "... (B) ..."
+        rf"(?i:\b(?:answer|choice|pick)\b)[^.!?]*\b({L})\b(?=\s*[.!?]*$)",
     ]
     for pat in patterns:
         m = re.search(pat, text.strip())
@@ -146,8 +148,19 @@ def _criterion_rule(c: dict, text: str) -> bool | None:
 def grade_rubric(case: Case, text: str, judge=None) -> RubricResult:
     res = RubricResult(score=None)
     need_judge = []
+    seen_ids = set()
     for i, c in enumerate(case.rubric):
         cid = str(c.get("id", f"c{i + 1}"))
+        if not cid:
+            raise ValueError("rubric criterion id must be a non-empty string")
+        if cid in seen_ids:
+            raise ValueError(f"duplicate rubric criterion id {cid!r}")
+        seen_ids.add(cid)
+        weight = c.get("weight", 1)
+        if isinstance(weight, bool) or not isinstance(weight, (int, float)):
+            raise ValueError("rubric weights must be positive numbers")
+        if not math.isfinite(float(weight)) or float(weight) <= 0:
+            raise ValueError("rubric weights must be positive numbers")
         verdict = _criterion_rule(c, text)
         if verdict is None:
             need_judge.append((cid, c))

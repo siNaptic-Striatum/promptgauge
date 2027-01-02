@@ -45,6 +45,7 @@ def test_exact(text, exp, want):
     ("answer is c", "C"), ("A. Paris", "A"), ("I think (B) fits best", "B"),
     ("Because the answer depends", None),   # the word "answer" followed by prose is not a pick
     ("The answer is a good one", None),
+    ("A good pick here is C.", "C"),
     ("E", None),                            # only 4 choices
     ("", None),
 ])
@@ -129,6 +130,22 @@ def test_llm_judge_unparseable_reply_is_a_fail():
 def test_rubric_with_only_judge_criteria_and_no_judge_is_unscored():
     c = Case("x", "q", kind="rubric", rubric=[{"id": "t", "description": "clear"}])
     assert grading.grade(c, "anything") is None
+
+
+@pytest.mark.parametrize("weight", [0, -1, True])
+def test_rubric_rejects_non_positive_weights(weight):
+    c = Case("x", "q", kind="rubric",
+             rubric=[{"id": "a", "any_of": ["yes"], "weight": weight}])
+    with pytest.raises(ValueError, match="positive"):
+        grading.grade_rubric(c, "yes")
+
+
+def test_rubric_rejects_duplicate_ids():
+    c = Case("x", "q", kind="rubric",
+             rubric=[{"id": "a", "any_of": ["yes"]},
+                     {"id": "a", "any_of": ["no"]}])
+    with pytest.raises(ValueError, match="duplicate"):
+        grading.grade_rubric(c, "yes")
 
 
 # --- format checks (promptfoo assertion types) -----------------------------

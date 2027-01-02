@@ -66,6 +66,15 @@ def test_single_case_comparison_cannot_estimate_uncertainty():
     assert r.p_value is None
 
 
+def test_perfect_binary_flip_uses_exact_mcnemar():
+    a = {f"c{i}": [0.0] for i in range(3)}
+    b = {f"c{i}": [1.0] for i in range(3)}
+    r = stats.paired_compare(a, b)
+    assert r.p_value == pytest.approx(0.25)
+    assert r.t_lo is not None and r.t_lo > 0
+    assert r.t_hi == pytest.approx(1.0)
+
+
 def test_pairing_beats_unpaired_when_cases_differ_in_difficulty():
     # Case difficulty varies a lot, but B is consistently +0.1 on every case.
     a = {f"c{i}": [i / 20] for i in range(15)}

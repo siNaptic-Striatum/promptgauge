@@ -60,7 +60,7 @@ class ProviderError(RuntimeError):
         super().__init__(keys.redact(f"{provider}: HTTP {status}: {message}" if status else f"{provider}: {message}"))
 
 
-RETRY_STATUS = {408, 409, 429, 500, 502, 503, 504, 529}
+RETRY_STATUS = {408, 429, 500, 502, 503, 504, 529}
 
 
 def post_json(url: str, body: dict, headers: dict, timeout_s: float, provider: str,
@@ -86,13 +86,16 @@ def post_json(url: str, body: dict, headers: dict, timeout_s: float, provider: s
                 ra = e.headers.get("Retry-After") if e.headers else None
                 if ra and ra.replace(".", "", 1).isdigit():
                     wait = min(30.0, float(ra))
+                wait += random.uniform(0.0, min(0.25 * wait, 1.0))
                 time.sleep(wait)
                 attempt += 1
                 continue
             raise ProviderError(provider, e.code, detail or e.reason) from None
         except urllib.error.URLError as e:
             if attempt < retries:
-                time.sleep(backoff_s * (2 ** attempt))
+                wait = backoff_s * (2 ** attempt)
+                wait += random.uniform(0.0, min(0.25 * wait, 1.0))
+                time.sleep(wait)
                 attempt += 1
                 continue
             raise ProviderError(provider, None, f"cannot reach {url.split('?')[0]}: {e.reason}") from None
