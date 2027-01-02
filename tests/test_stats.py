@@ -58,6 +58,14 @@ def test_paired_uses_only_shared_cases():
     assert stats.paired_compare(a, b).n_cases == 2
 
 
+def test_single_case_comparison_cannot_estimate_uncertainty():
+    r = stats.paired_compare({"only": [0.0]}, {"only": [1.0]})
+    assert r.n_cases == 1 and r.diff == 1.0
+    assert r.direction == "can't tell"
+    assert r.t_lo is r.t_hi is r.boot_lo is r.boot_hi is None
+    assert r.p_value is None
+
+
 def test_pairing_beats_unpaired_when_cases_differ_in_difficulty():
     # Case difficulty varies a lot, but B is consistently +0.1 on every case.
     a = {f"c{i}": [i / 20] for i in range(15)}

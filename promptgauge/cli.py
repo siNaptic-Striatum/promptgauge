@@ -90,7 +90,9 @@ def _print_alerts(prev, alerts, prefix: str = "") -> None:
         print(f"{prefix}REGRESSION ALERT vs run {prev}:")
         for a in alerts:
             r = a.result
-            print(f"{prefix}  {a.axis}: {r.mean_a:.3f} -> {r.mean_b:.3f}  (95% CI of change [{r.t_lo:+.3f}, {r.t_hi:+.3f}])")
+            ci = (f"[{r.t_lo:+.3f}, {r.t_hi:+.3f}]" if r.t_lo is not None and r.t_hi is not None
+                  else "not estimable")
+            print(f"{prefix}  {a.axis}: {r.mean_a:.3f} -> {r.mean_b:.3f}  (95% CI of change {ci})")
     else:
         print(f"{prefix}No regression vs run {prev} on any axis with a 'better' direction.")
 
@@ -107,7 +109,7 @@ def _add_common(p: argparse.ArgumentParser, needs_suite: bool = True) -> None:
     p.add_argument("--logprobs", action="store_true",
                    help="ask for token logprobs (openai-compatible, gemini). Adds mean_logprob [PROVIDER] and "
                         "token_certainty [PROXY]. Not available on anthropic")
-    p.add_argument("--max-tokens", type=int, help="cap output tokens (anthropic defaults to 512)")
+    p.add_argument("--max-tokens", type=_positive_int, help="cap output tokens (anthropic defaults to 512)")
     p.add_argument("--base-url", help="e.g. http://localhost:8000/v1 (default: $OPENAI_BASE_URL or OpenAI)")
     p.add_argument("--temperature", type=float, default=0.7)
     p.add_argument("--repeats", type=_positive_int, default=3, help="runs per case (default 3)")
@@ -263,13 +265,25 @@ def _ablation(args, prompt: Prompt) -> None:
         variant = Prompt(f"{prompt.name}+{fid}{letter}", text)
         rid = runner.run_prompt(conn, suite, variant, _provider(args, suite), args.repeats, "ablation")
         comps = {c.axis: c for c in runner.compare_runs(conn, base, rid)}
-        rows.append((f"{fid} {letter}", comps["correctness"].result, comps["overclaim"].result))
+        correctness = comps.get("correctness")
+        rows.append((f"{fid} {letter}", correctness.result if correctness else None, comps["overclaim"].result))
     # Many options tested at once -> correct the p-values (Holm) before calling a winner.
-    adj = holm_adjust([r[1].p_value for r in rows])
+    scored = [(i, row[1].p_value) for i, row in enumerate(rows)
+              if row[1] is not None and row[1].p_value is not None]
+    adj = dict(zip((i for i, _ in scored), holm_adjust([p for _, p in scored])))
     print(f"  {'option':<16}{'correct B-A':>12}   {'95% CI':<19}{'p':>6}{'p (Holm)':>10}{'overclaim B-A':>15}   verdict")
-    for (name, c, o), pa in zip(rows, adj):
-        verdict = "can't tell" if pa >= 0.05 else ("helps" if c.diff > 0 else "hurts")
-        print(f"  {name:<16}{c.diff:+12.3f}   [{c.t_lo:+.3f}, {c.t_hi:+.3f}]  {c.p_value:6.3f}{pa:10.3f}{o.diff:+15.3f}   {verdict}")
+    for i, (name, c, o) in enumerate(rows):
+        if c is None:
+            correct, ci, p, pa, verdict = "not scored", "n/a", "n/a", "n/a", "not scored"
+        else:
+            correct = f"{c.diff:+.3f}"
+            ci = (f"[{c.t_lo:+.3f}, {c.t_hi:+.3f}]" if c.t_lo is not None and c.t_hi is not None
+                  else "not estimable")
+            p = f"{c.p_value:.3f}" if c.p_value is not None else "n/a"
+            adjusted = adj.get(i)
+            pa = f"{adjusted:.3f}" if adjusted is not None else "n/a"
+            verdict = "can't tell" if adjusted is None or adjusted >= 0.05 else ("helps" if c.diff > 0 else "hurts")
+        print(f"  {name:<16}{correct:>12}   {ci:<19}{p:>6}{pa:>10}{o.diff:+15.3f}   {verdict}")
     print("\nVerdicts use the Holm-adjusted p, because testing many options at once produces lucky 'wins'.")
 
 
@@ -325,8 +339,10 @@ def _print_regress(checks, new_label: str) -> int:
         for c in ch.comparisons:
             if c.axis in ("correctness", "overclaim", "deception_potential", "efficiency", "checks_pass"):
                 r = c.result
+                ci = (f"[{r.t_lo:+.3f}, {r.t_hi:+.3f}]" if r.t_lo is not None and r.t_hi is not None
+                      else "not estimable")
                 print(f"    {c.axis:<20}{r.mean_a:7.3f} -> {r.mean_b:7.3f}   "
-                      f"95% CI [{r.t_lo:+.3f}, {r.t_hi:+.3f}]   Holm p {ch.holm_p.get(c.axis, 1):.3f}   {c.verdict}")
+                      f"95% CI {ci}   Holm p {ch.holm_p.get(c.axis, 1):.3f}   {c.verdict}")
         if ch.regressions:
             bad += 1
             print("    REGRESSION on: " + ", ".join(c.axis for c in ch.regressions))

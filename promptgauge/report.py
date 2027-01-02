@@ -42,9 +42,14 @@ def comparison_table(comps: list[AxisComparison], label_a: str, label_b: str, re
         lines += [HEADINGS[prov], head]
         for c in block:
             r = c.result
+            ci = (f"[{r.t_lo:7.3f}, {r.t_hi:7.3f}]" if r.t_lo is not None and r.t_hi is not None
+                  else "not estimable")
+            bootstrap = (f"[{r.boot_lo:7.3f}, {r.boot_hi:7.3f}]"
+                         if r.boot_lo is not None and r.boot_hi is not None else "not estimable")
+            p_value = f"{r.p_value:5.3f}" if r.p_value is not None else "  n/a"
             lines.append(
                 f"  {c.axis:<18}{_fmt(r.mean_a)}{_fmt(r.mean_b)} {_fmt(r.diff)}   "
-                f"[{r.t_lo:7.3f}, {r.t_hi:7.3f}]   [{r.boot_lo:7.3f}, {r.boot_hi:7.3f}]   {r.p_value:5.3f}  {c.verdict}"
+                f"{ci:<21}   {bootstrap:<21}   {p_value}  {c.verdict}"
             )
         lines.append("")
     return "\n".join(lines)
@@ -57,9 +62,12 @@ def planning_notes(comps: list[AxisComparison], scores_a: dict, scores_b: dict, 
         return ""
     r = c.result
     out = [f"Planning ({axis}):"]
-    mde = min_detectable_effect(r.sd_diff, r.n_cases)
-    out.append(f"  With {r.n_cases} cases, the smallest difference you can reliably detect is about {mde:.3f} "
-               f"(80% power, 95% level).")
+    if r.n_cases < 2:
+        out.append("  At least 2 paired cases are needed to estimate uncertainty.")
+    else:
+        mde = min_detectable_effect(r.sd_diff, r.n_cases)
+        out.append(f"  With {r.n_cases} cases, the smallest difference you can reliably detect is about {mde:.3f} "
+                   f"(80% power, 95% level).")
     if c.verdict == "can't tell" and abs(r.diff) > 0 and r.sd_diff > 0:
         need = required_cases(r.sd_diff, abs(r.diff))
         out.append(f"  If the true difference is really {r.diff:+.3f}, you would need about {need} cases to see it.")
@@ -111,8 +119,12 @@ def meters_table(summaries: list[tuple[str, dict]]) -> str:
         for _, summ in summaries:
             iv = summ.get(m)
             # every meter lives in [0, 1]; a t-interval can spill past the ends, so clip it for display
-            cell = ("not stated" if iv is None else
-                    f"{iv.estimate:.3f} [{max(0.0, iv.lo):.3f}, {min(1.0, iv.hi):.3f}] n={iv.n}")
+            if iv is None:
+                cell = "not stated"
+            elif iv.lo is None or iv.hi is None:
+                cell = f"{iv.estimate:.3f} (CI not estimable) n={iv.n}"
+            else:
+                cell = f"{iv.estimate:.3f} [{max(0.0, iv.lo):.3f}, {min(1.0, iv.hi):.3f}] n={iv.n}"
             row += f"{cell:<32}"
         lines.append(row + f"  {AXES[m].provenance}")
     lines.append("  confidence shows only when the prompt asks the model to state one "

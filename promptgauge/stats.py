@@ -96,8 +96,8 @@ def t_ppf(p: float, df: float) -> float:
 @dataclass
 class Interval:
     estimate: float
-    lo: float
-    hi: float
+    lo: float | None
+    hi: float | None
     n: int
     method: str
 
@@ -106,8 +106,8 @@ def mean_ci_t(values: list[float], level: float = 0.95) -> Interval:
     """Classic t interval for a mean: mean +/- t * sd / sqrt(n)."""
     n = len(values)
     m = statistics.fmean(values)
-    if n < 2:
-        return Interval(m, m, m, n, "t")
+    if n == 1:
+        return Interval(m, None, None, n, "t")
     se = statistics.stdev(values) / math.sqrt(n)
     t = t_ppf(1 - (1 - level) / 2, n - 1)
     return Interval(m, m - t * se, m + t * se, n, "t")
@@ -131,8 +131,8 @@ def bootstrap_ci(values: list[float], level: float = 0.95, n_boot: int = 2000, s
     times and read off the middle 95% of the resampled means."""
     n = len(values)
     m = statistics.fmean(values)
-    if n < 2:
-        return Interval(m, m, m, n, "bootstrap")
+    if n == 1:
+        return Interval(m, None, None, n, "bootstrap")
     rng = random.Random(seed)
     means = sorted(statistics.fmean(rng.choices(values, k=n)) for _ in range(n_boot))
     a = (1 - level) / 2
@@ -150,11 +150,11 @@ class PairedResult:
     mean_b: float
     diff: float          # mean of (B - A) over cases
     sd_diff: float
-    t_lo: float
-    t_hi: float
-    boot_lo: float
-    boot_hi: float
-    p_value: float       # two-sided paired t-test
+    t_lo: float | None
+    t_hi: float | None
+    boot_lo: float | None
+    boot_hi: float | None
+    p_value: float | None  # two-sided paired t-test; None when fewer than 2 cases
     direction: str       # "B higher", "A higher", or "can't tell"
 
 
@@ -172,6 +172,9 @@ def paired_compare(a: dict[str, list[float]], b: dict[str, list[float]],
         raise ValueError("no shared cases to compare")
     d = [mb[c] - ma[c] for c in shared]
     n = len(d)
+    if n == 1:
+        return PairedResult(1, ma[shared[0]], mb[shared[0]], d[0], 0.0,
+                            None, None, None, None, None, "can't tell")
     tint = mean_ci_t(d, level)
     bint = bootstrap_ci(d, level, seed=seed)
     sd = statistics.stdev(d) if n > 1 else 0.0
@@ -180,9 +183,9 @@ def paired_compare(a: dict[str, list[float]], b: dict[str, list[float]],
         p = 2 * (1 - t_cdf(abs(t_stat), n - 1))
     else:
         p = 1.0 if tint.estimate == 0 else 0.0
-    if tint.lo > 0:
+    if tint.lo is not None and tint.lo > 0:
         direction = "B higher"
-    elif tint.hi < 0:
+    elif tint.hi is not None and tint.hi < 0:
         direction = "A higher"
     else:
         direction = "can't tell"

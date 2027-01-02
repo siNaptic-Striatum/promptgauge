@@ -83,7 +83,8 @@ def rerun_best(conn: sqlite3.Connection, suite: Suite, provider, top: int = 3, r
     for b in best_prompts(conn, suite.name, top):
         new = runner.run_prompt(conn, suite, b.prompt, provider, repeats, "regress", judge)
         checks.append(RegressionCheck(b, new, runner.compare_runs(conn, b.run_id, new)))
-    family = [(ch, c) for ch in checks for c in ch.comparisons if AXES[c.axis].direction != 0]
+    family = [(ch, c) for ch in checks for c in ch.comparisons
+              if AXES[c.axis].direction != 0 and c.result.p_value is not None]
     for (ch, c), p in zip(family, holm_adjust([c.result.p_value for _, c in family])):
         ch.holm_p[c.axis] = p
     return checks

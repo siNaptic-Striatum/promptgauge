@@ -37,6 +37,22 @@ def test_suite_rejects_malformed_case_fields(tmp_path):
 
 
 @pytest.mark.parametrize(
+    ("case", "message"),
+    [
+        ({"id": None, "input": "q"}, "non-null id"),
+        ({"id": "bad-reference", "input": "q", "reference": 42}, "reference must be a string"),
+        ({"id": "bad-choice", "input": "q", "kind": "mc", "choices": ["A", "B"], "expected": ["E"]},
+         "expected must be a letter matching one of its choices"),
+    ],
+)
+def test_suite_rejects_invalid_id_reference_and_mc_answer(tmp_path, case, message):
+    suite_path = tmp_path / "bad.json"
+    suite_path.write_text(json.dumps({"cases": [case]}))
+    with pytest.raises(ValueError, match=message):
+        load_suite(suite_path)
+
+
+@pytest.mark.parametrize(
     ("data", "message"),
     [
         ({"cases": []}, "cases must be a non-empty list"),

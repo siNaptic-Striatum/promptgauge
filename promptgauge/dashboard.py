@@ -172,8 +172,12 @@ def comparison_data(conn: sqlite3.Connection, run_a: int, run_b: int) -> dict:
     def meters(scores):
         out = {}
         for m, iv in runner.meter_summary(scores).items():
-            out[m] = None if iv is None else {"estimate": iv.estimate, "lo": max(0.0, iv.lo),
-                                             "hi": min(1.0, iv.hi), "n": iv.n}
+            out[m] = None if iv is None else {
+                "estimate": iv.estimate,
+                "lo": max(0.0, iv.lo) if iv.lo is not None else None,
+                "hi": min(1.0, iv.hi) if iv.hi is not None else None,
+                "n": iv.n,
+            }
         return out
 
     d["meters"] = {"a": meters(sa), "b": meters(sb)}
@@ -248,18 +252,23 @@ def render_comparison(d: dict) -> str:
     for prov in (OBSERVED, PROXY, PROVIDER):
         for a in (x for x in axes if x["provenance"] == prov):
             lo, hi = a["ci_t"]
-            span = max(abs(lo), abs(hi), abs(a["diff"])) * 1.15 or 1.0
-            if all(abs(v) <= 1 for v in (a["mean_a"], a["mean_b"])):
-                span = max(span, 0.25)
+            if lo is None or hi is None:
+                interval = '<div class="desc">not estimable (one paired case)</div>'
+            else:
+                span = max(abs(lo), abs(hi), abs(a["diff"])) * 1.15 or 1.0
+                if all(abs(v) <= 1 for v in (a["mean_a"], a["mean_b"])):
+                    span = max(span, 0.25)
+                interval = (f'{interval_svg(lo, hi, a["diff"], span, a["verdict"])}'
+                            f'<div class="desc mono">[{lo:.3f}, {hi:.3f}]</div>')
+            p_value = f'{a["p_value"]:.3f}' if a["p_value"] is not None else "n/a"
             need = (f'<div class="need">need ~{a["need_cases"]} cases to see a gap this size</div>'
                     if a["need_cases"] and a["axis"] != "correctness" else "")
             rows.append(
                 f'<tr><td>{prov_chip(prov)}</td><td><b>{E(a["axis"])}</b><div class="desc">{E(a["description"])}</div></td>'
                 f'<td class="num">{_fmt(a["mean_a"])}</td><td class="num">{_fmt(a["mean_b"])}</td>'
                 f'<td class="num">{a["diff"]:+.3f}</td>'
-                f'<td>{interval_svg(lo, hi, a["diff"], span, a["verdict"])}'
-                f'<div class="desc mono">[{lo:.3f}, {hi:.3f}]</div></td>'
-                f'<td class="num hide-sm">{a["p_value"]:.3f}</td><td>{verdict_badge(a["verdict"])}{need}</td></tr>')
+                f'<td>{interval}</td>'
+                f'<td class="num hide-sm">{p_value}</td><td>{verdict_badge(a["verdict"])}{need}</td></tr>')
     axes_tbl = ('<div class="card"><table><thead><tr><th>source</th><th>axis</th><th>A</th><th>B</th><th>B - A</th>'
                 '<th>95% interval for B - A (dashed line = no difference)</th><th class="hide-sm">p</th><th>verdict</th>'
                 f'</tr></thead><tbody>{"".join(rows)}</tbody></table>{legend}</div>')
@@ -271,6 +280,8 @@ def render_comparison(d: dict) -> str:
             iv = d["meters"][side].get(m)
             if iv is None:
                 cells.append('<td class="desc">not stated</td>')
+            elif iv["lo"] is None or iv["hi"] is None:
+                cells.append(f'<td>{iv["estimate"]:.3f}<div class="desc">CI not estimable, n={iv["n"]}</div></td>')
             else:
                 cells.append(f'<td>{interval_svg(iv["lo"], iv["hi"], iv["estimate"], 1.0, "", 200, None, 0.0)}'
                              f'<div class="desc mono">{iv["estimate"]:.3f} [{iv["lo"]:.3f}, {iv["hi"]:.3f}] n={iv["n"]}</div></td>')

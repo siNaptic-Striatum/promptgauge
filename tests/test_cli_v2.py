@@ -1,5 +1,7 @@
 """The v0.2 commands, end to end through the CLI."""
 
+import json
+
 import pytest
 
 from promptgauge import cli
@@ -63,3 +65,25 @@ def test_compare_long_answers_rubric(tmp_path, capsys):
               "--repeats", "2", "--db", str(tmp_path / "l.db")])
     out = capsys.readouterr().out
     assert "correctness" in out and "checks_pass" in out
+
+
+def test_enhance_ablation_handles_unscored_correctness(tmp_path, capsys):
+    prompt = tmp_path / "prompt.txt"
+    prompt.write_text("Answer the question.\n\n{input}")
+    suite = tmp_path / "suite.json"
+    suite.write_text(json.dumps({
+        "name": "judge-only",
+        "cases": [{"id": "q", "input": "Explain this.", "kind": "rubric",
+                   "rubric": [{"id": "quality", "description": "Explains the topic clearly"}]}],
+    }))
+    cli.main(["enhance", str(prompt), "--test", "--suite", str(suite), "--repeats", "1",
+              "--db", str(tmp_path / "ablation.db")])
+    out = capsys.readouterr().out
+    assert "not scored" in out
+    assert "overclaim B-A" in out
+
+
+def test_max_tokens_must_be_positive():
+    with pytest.raises(SystemExit):
+        cli.build_parser().parse_args(["run", "--suite", "suite.yaml", "--prompt", "prompt.txt",
+                                       "--max-tokens", "0"])

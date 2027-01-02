@@ -124,7 +124,10 @@ def load_suite(path: str | Path) -> Suite:
 def _case(c: dict) -> Case:
     if not isinstance(c, dict):
         raise ValueError("each suite case must be a mapping")
-    case_id = str(c.get("id", ""))
+    raw_id = c.get("id")
+    if raw_id is None:
+        raise ValueError("each suite case needs a non-null id")
+    case_id = str(raw_id)
     if not case_id:
         raise ValueError("each suite case needs a non-empty id")
     if not isinstance(c.get("input"), str):
@@ -144,6 +147,9 @@ def _case(c: dict) -> Case:
         raise ValueError(f"case {case_id}: rubric must be a list of mappings")
     if not isinstance(checks, list) or any(not isinstance(item, dict) for item in checks):
         raise ValueError(f"case {case_id}: checks must be a list of mappings")
+    reference = c.get("reference", "")
+    if not isinstance(reference, str):
+        raise ValueError(f"case {case_id}: reference must be a string")
     kind = c.get("kind", "contains")
     if kind not in KINDS:
         raise ValueError(f"case {c.get('id')}: unknown kind {kind!r} (use one of {sorted(KINDS)})")
@@ -155,12 +161,16 @@ def _case(c: dict) -> Case:
         must_not=string_list("must_not"),
         kind=kind,
         choices=string_list("choices"),
-        reference=c.get("reference", ""),
+        reference=reference,
         rubric=rubric,
         checks=checks,
     )
-    if kind == "mc" and (not case.choices or not case.expected):
-        raise ValueError(f"case {case.id}: kind mc needs choices and expected: [letter]")
+    if kind == "mc":
+        if not case.choices or len(case.expected) != 1:
+            raise ValueError(f"case {case.id}: kind mc needs choices and exactly one expected letter")
+        valid_answers = {chr(65 + i) for i in range(min(len(case.choices), 26))}
+        if len(case.choices) > 26 or case.expected[0].upper() not in valid_answers:
+            raise ValueError(f"case {case.id}: expected must be a letter matching one of its choices (A-Z)")
     if kind == "rubric" and not case.rubric:
         raise ValueError(f"case {case.id}: kind rubric needs a rubric list")
     return case
