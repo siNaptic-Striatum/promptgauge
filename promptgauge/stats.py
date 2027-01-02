@@ -109,30 +109,6 @@ class Interval:
     method: str
 
 
-def mean_ci_t(values: list[float], level: float = 0.95) -> Interval:
-    """Classic t interval for a mean: mean +/- t * sd / sqrt(n)."""
-    n = len(values)
-    m = statistics.fmean(values)
-    if n == 1:
-        return Interval(m, None, None, n, "t")
-    se = statistics.stdev(values) / math.sqrt(n)
-    t = t_ppf(1 - (1 - level) / 2, n - 1)
-    return Interval(m, m - t * se, m + t * se, n, "t")
-
-
-def wilson_ci(successes: float, n: int, level: float = 0.95) -> Interval:
-    """Wilson score interval for a pass rate. Stays inside [0, 1] and behaves
-    well for small n or rates near 0% / 100%, unlike mean +/- 1.96*se."""
-    if n == 0:
-        return Interval(0.0, 0.0, 1.0, 0, "wilson")
-    z = _N.inv_cdf(1 - (1 - level) / 2)
-    p = successes / n
-    denom = 1 + z * z / n
-    centre = (p + z * z / (2 * n)) / denom
-    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / denom
-    return Interval(p, max(0.0, centre - half), min(1.0, centre + half), n, "wilson")
-
-
 def _sample_mean_and_dz(sample: list[float], want_dz: bool = True) -> tuple[float, float | None]:
     """Mean and standardized mean (mean / sample sd) of one resample.
 
@@ -166,6 +142,47 @@ def _sample_mean_and_dz(sample: list[float], want_dz: bool = True) -> tuple[floa
         dz = mean_scaled / math.sqrt(var_scaled)
         return mean, dz if math.isfinite(dz) else None
     return mean, None
+
+
+def _safe_sd(values: list[float]) -> float:
+    """Sample sd that survives extreme scales on every supported Python.
+
+    statistics.stdev on 3.10 squares deviations in float and underflows
+    to 0 below ~1e-154 (overflows above ~1e154), which silently zeroed
+    or skewed effect sizes; 3.11+ handles it. Ordinary scales keep the
+    exact statistics.stdev result; outside them, normalize first.
+    """
+    scale = max(abs(x) for x in values)
+    if scale == 0 or 1e-100 <= scale <= 1e100:
+        return statistics.stdev(values)
+    scaled = [x / scale for x in values]
+    mean = math.fsum(scaled) / len(scaled)
+    var = math.fsum((x - mean) * (x - mean) for x in scaled) / (len(scaled) - 1)
+    return scale * math.sqrt(var)
+
+
+def mean_ci_t(values: list[float], level: float = 0.95) -> Interval:
+    """Classic t interval for a mean: mean +/- t * sd / sqrt(n)."""
+    n = len(values)
+    m = _sample_mean_and_dz(values, want_dz=False)[0] if values else statistics.fmean(values)
+    if n == 1:
+        return Interval(m, None, None, n, "t")
+    se = _safe_sd(values) / math.sqrt(n)
+    t = t_ppf(1 - (1 - level) / 2, n - 1)
+    return Interval(m, m - t * se, m + t * se, n, "t")
+
+
+def wilson_ci(successes: float, n: int, level: float = 0.95) -> Interval:
+    """Wilson score interval for a pass rate. Stays inside [0, 1] and behaves
+    well for small n or rates near 0% / 100%, unlike mean +/- 1.96*se."""
+    if n == 0:
+        return Interval(0.0, 0.0, 1.0, 0, "wilson")
+    z = _N.inv_cdf(1 - (1 - level) / 2)
+    p = successes / n
+    denom = 1 + z * z / n
+    centre = (p + z * z / (2 * n)) / denom
+    half = z * math.sqrt(p * (1 - p) / n + z * z / (4 * n * n)) / denom
+    return Interval(p, max(0.0, centre - half), min(1.0, centre + half), n, "wilson")
 
 
 def bootstrap_ci(values: list[float], level: float = 0.95, n_boot: int = 2000, seed: int = 0) -> Interval:
@@ -268,7 +285,7 @@ def _bootstrap_mean_and_effect_ci(values: list[float], level: float, n_boot: int
 def per_case_means(scores: dict[str, list[float]]) -> dict[str, float]:
     """Average the repeats inside each case. Repeats of one case are correlated,
     so treating them as extra cases would make intervals falsely narrow."""
-    return {cid: statistics.fmean(vals) for cid, vals in scores.items() if vals}
+    return {cid: _sample_mean_and_dz(vals, want_dz=False)[0] for cid, vals in scores.items() if vals}
 
 
 def paired_compare(a: dict[str, list[float]], b: dict[str, list[float]],
@@ -302,16 +319,16 @@ def paired_compare(a: dict[str, list[float]], b: dict[str, list[float]],
     gap_scale = max(abs(value) for value in d)
     no_spread = _difference_spread_is_negligible(d, gap_scale)
     if no_spread:
-        diff = statistics.fmean(d)
-        return PairedResult(n, statistics.fmean(ma[c] for c in shared),
-                            statistics.fmean(mb[c] for c in shared), diff, 0.0,
+        diff = _sample_mean_and_dz(d, want_dz=False)[0]
+        return PairedResult(n, _sample_mean_and_dz([ma[c] for c in shared], want_dz=False)[0],
+                            _sample_mean_and_dz([mb[c] for c in shared], want_dz=False)[0], diff, 0.0,
                             None, None, None, None, 1.0 if diff == 0 else None,
                             "can't tell", True)
-    sd = statistics.stdev(d)
+    sd = _safe_sd(d)
     if not math.isfinite(sd) or sd <= 0:
-        diff = statistics.fmean(d)
-        return PairedResult(n, statistics.fmean(ma[c] for c in shared),
-                            statistics.fmean(mb[c] for c in shared), diff, sd,
+        diff = _sample_mean_and_dz(d, want_dz=False)[0]
+        return PairedResult(n, _sample_mean_and_dz([ma[c] for c in shared], want_dz=False)[0],
+                            _sample_mean_and_dz([mb[c] for c in shared], want_dz=False)[0], diff, sd,
                             None, None, None, None, None, "can't tell", True)
     tint = mean_ci_t(d, level)
     effect_size = tint.estimate / sd
@@ -319,8 +336,8 @@ def paired_compare(a: dict[str, list[float]], b: dict[str, list[float]],
     if not math.isfinite(effect_size) or not math.isfinite(t_stat):
         # sd is tiny/subnormal relative to the estimate, so the standardized
         # effect overflowed; the spread is not estimable at float precision.
-        return PairedResult(n, statistics.fmean(ma[c] for c in shared),
-                            statistics.fmean(mb[c] for c in shared), tint.estimate, sd,
+        return PairedResult(n, _sample_mean_and_dz([ma[c] for c in shared], want_dz=False)[0],
+                            _sample_mean_and_dz([mb[c] for c in shared], want_dz=False)[0], tint.estimate, sd,
                             None, None, None, None, None, "can't tell", True)
     boot_lo, boot_hi, effect_lo, effect_hi = _bootstrap_mean_and_effect_ci(d, level, 2000, seed)
     p = 2 * (1 - t_cdf(abs(t_stat), n - 1))
@@ -330,7 +347,7 @@ def paired_compare(a: dict[str, list[float]], b: dict[str, list[float]],
         direction = "A higher"
     else:
         direction = "can't tell"
-    return PairedResult(n, statistics.fmean(ma[c] for c in shared), statistics.fmean(mb[c] for c in shared),
+    return PairedResult(n, _sample_mean_and_dz([ma[c] for c in shared], want_dz=False)[0], _sample_mean_and_dz([mb[c] for c in shared], want_dz=False)[0],
                         tint.estimate, sd, tint.lo, tint.hi, boot_lo, boot_hi, p, direction,
                         effect_size=effect_size, effect_size_lo=effect_lo, effect_size_hi=effect_hi)
 
