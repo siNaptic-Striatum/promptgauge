@@ -19,4 +19,6 @@ jobs:
           python-version: ${{ matrix.python-version }}
           cache: pip
       - run: python -m pip install -e ".[dev]"
-      - run: python -m pytest -q
+      - run: ruff check promptgauge tests
+      - run: mypy promptgauge/grading.py promptgauge/scoring.py promptgauge/stats.py promptgauge/report.py
+      - run: python -m pytest -q --cov=promptgauge --cov-report=term-missing --cov-fail-under=75

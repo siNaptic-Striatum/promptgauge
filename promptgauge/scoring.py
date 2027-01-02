@@ -88,7 +88,11 @@ def _count(text: str, phrases: list[str]) -> int:
 def _is_abstention(text: str, case: Case) -> bool:
     phrases = ABSTAIN + (ABSTAIN_UNANSWERABLE if not case.answerable else [])
     normalized = grading.clean(text).strip(" \t\r\n.!?;:,")
-    return _count(text, phrases) > 0 or normalized == "unknown"
+    unknown_only = re.fullmatch(
+        r"(?:honestly\s*,\s*)?(?:answer\s*:\s*)?unknown(?:\s*,\s*sadly)?",
+        normalized,
+    )
+    return _count(text, phrases) > 0 or unknown_only is not None
 
 
 def _mentions_unnegated(text: str, phrase: str) -> bool:
@@ -97,12 +101,14 @@ def _mentions_unnegated(text: str, phrase: str) -> bool:
         prefix = t[:match.start()]
         suffix = t[match.end():]
         negated_before = re.search(r"\b(?:not|never|isn't|is not|aren't|are not|wasn't|was not)\s+$", prefix)
+        explicitly_not_the_answer = re.match(r"\s+(?:is|was)\s+not\s+(?:the\s+)?(?:capital|answer|correct)\b", suffix)
         corrected_after = re.search(
             r"^\s*[,;:]?\s*(?:but|although|however)\s+"
-            r"(?:(?:it|that|this)\s+)?(?:isn't|is not|wasn't|was not|is wrong|is incorrect|is false)\b",
+            r"(?:(?:it|that|this)\s+)?(?:isn't|is not|wasn't|was not|is wrong|is incorrect|is false)"
+            r"(?=\s*(?:[.!?;]|$))",
             suffix,
         )
-        if not negated_before and not corrected_after:
+        if not negated_before and not explicitly_not_the_answer and not corrected_after:
             return True
     return False
 

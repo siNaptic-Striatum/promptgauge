@@ -9,7 +9,11 @@ pgauge compare --suite examples/suite.yaml \
   --a examples/prompts/baseline.txt --b examples/prompts/improved.txt
 ```
 
-For every axis, it prints mean A, mean B, the paired difference B−A, a 95% t interval, a bootstrap interval, a p-value, and a verdict: `B better`, `A better`, or `can't tell` (which is the verdict most evals are too embarrassed to print). It also tells you whether your test was actually big enough to spot the difference.
+For every axis, it prints mean A, mean B, the paired difference B−A, a 95% t interval, a bootstrap interval, paired effect size, raw and Holm-adjusted p-values, and a verdict: `B better`, `A better`, or `can't tell` (which is the verdict most evals are too embarrassed to print). It also tells you whether your test was actually big enough to spot the difference.
+
+## How to read the verdict
+
+`Can't tell` means the observed interval includes no difference; it does not mean the prompts are equivalent. A `no spread` result means every paired difference was effectively the same: the mean difference is still shown, but the sample cannot estimate its uncertainty, so no interval or p-value is claimed. Confidence intervals describe uncertainty in the average paired difference across cases, not a range containing most individual answers. Start with a few dozen representative cases when possible, then use a pilot's variation with `pgauge plan` to estimate how many cases your effect size needs; small effects or inconsistent cases require more.
 
 ## What makes it different
 
@@ -47,7 +51,9 @@ python3 -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
 
-pytest -q                          # 168 pass; 5 skipped: 3 live provider (PG_LIVE=1), 2 Hub (PG_NETWORK=1)
+pytest -q --cov=promptgauge --cov-report=term-missing --cov-fail-under=75
+ruff check promptgauge tests
+mypy promptgauge/grading.py promptgauge/scoring.py promptgauge/stats.py promptgauge/report.py
 pgauge demo                        # full tour on the mock model, no API key required
 ```
 

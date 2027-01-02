@@ -81,7 +81,9 @@ def extract_choice(text: str, n_choices: int) -> str | None:
         rf"(?i:\b(?:my\s+)?(?:choice|pick)\s*(?::|is)\s*)\(?((?i:{L}))\)?(?=\s*$|[.,;:])",
         rf"(?i:\b(?:so|therefore|thus),?\s+)\(?((?i:{L}))\)?(?=\s*[.!?]*$)",
         rf"(?:,|\bbut)\s*\(?((?i:{L}))\)?(?=\s*[.!?]*$)",
+        rf"(?i:\bthe\s+best\s+is\s+)\(?((?i:{L}))\)?(?=\s*[.!?]*$)",
         rf"^\s*({L})\s+is\s+(?:correct|the answer)\b",
+        rf"^\s*({L})\s+(?i:because|since|as|or)\b",
         rf"(?i:\bpick\b)(?:\s+\w+){{0,2}}?\s+(?:is\s+)?\(?({L})\)?\b",
         rf"^\s*\(?({L})\)?(?:[.):]|$)",                         # "B", "B.", "(B)"
         rf"^\s*({L})\s+[A-Z]",                                  # "A Paris"
@@ -234,12 +236,20 @@ class LLMJudge:
 def run_check(check: dict, text: str) -> bool:
     t, v = check.get("type"), check.get("value")
     if t == "regex":
+        if not isinstance(v, str):
+            raise ValueError("regex check value must be a string")
         return re.search(v, text.strip(), re.MULTILINE) is not None
     if t == "not_regex":
+        if not isinstance(v, str):
+            raise ValueError("not_regex check value must be a string")
         return re.search(v, text.strip(), re.MULTILINE) is None
     if t == "icontains":
+        if not isinstance(v, str):
+            raise ValueError("icontains check value must be a string")
         return contains(text, v)
     if t == "not_icontains":
+        if not isinstance(v, str):
+            raise ValueError("not_icontains check value must be a string")
         return not contains(text, v)
     if t == "is_json":
         try:
@@ -248,6 +258,8 @@ def run_check(check: dict, text: str) -> bool:
         except ValueError:
             return False
     if t == "max_words":
+        if isinstance(v, bool) or not isinstance(v, (str, int)):
+            raise ValueError("max_words check value must be an integer")
         return len(text.split()) <= int(v)
     raise ValueError(f"unknown check type {t!r}")
 
