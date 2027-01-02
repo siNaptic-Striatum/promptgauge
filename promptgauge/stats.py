@@ -38,7 +38,11 @@ def _betacf(a: float, b: float, x: float) -> float:
     c, d = 1.0, 1.0 - qab * x / qap
     d = 1.0 / (d if abs(d) > tiny else tiny)
     h = d
-    for m in range(1, 300):
+    # Convergence near x=0.5 needs O(sqrt(a+b)) iterations; a fixed cap
+    # of 300 silently truncated the fraction for very large discordant
+    # counts (McNemar p at 2e7 pairs was 0.98 instead of ~0.9998).
+    maxit = max(300, int(2 * math.sqrt(a + b)) + 100)
+    for m in range(1, maxit):
         m2 = 2 * m
         aa = m * (b - m) * x / ((qam + m2) * (a + m2))
         d = 1.0 + aa * d
@@ -381,9 +385,11 @@ def required_cases(sd_diff: float, delta: float, level: float = 0.95, power: flo
     Normal-approximation formula  n = ((z_(1-alpha/2) + z_power) * sd / delta)^2,
     then nudged up until the t-based version also holds (matters for small n).
     """
-    if delta <= 0:
-        raise ValueError("delta must be > 0")
-    if sd_diff <= 0:
+    if not math.isfinite(delta) or delta <= 0:
+        raise ValueError("delta must be finite and > 0")
+    if not math.isfinite(sd_diff) or sd_diff < 0:
+        raise ValueError("sd_diff must be finite and >= 0")
+    if sd_diff == 0:
         return 2
     za = _N.inv_cdf(1 - (1 - level) / 2)
     zb = _N.inv_cdf(power)

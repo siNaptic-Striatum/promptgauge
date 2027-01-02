@@ -233,6 +233,17 @@ def test_mcnemar_exact_large_discordant_counts_do_not_overflow():
 def test_required_cases_rejects_unplannable_ratio():
     with pytest.raises(ValueError, match="too large"):
         stats.required_cases(1e308, 1e-308)
+    with pytest.raises(ValueError, match="sd_diff"):
+        stats.required_cases(-1.0, 0.1)
+    with pytest.raises(ValueError, match="delta"):
+        stats.required_cases(1.0, float("inf"))
+
+
+def test_mcnemar_exact_huge_discordant_counts_stay_accurate():
+    # The incomplete-beta continued fraction needs O(sqrt(n)) iterations
+    # near the center; a fixed 300 cap gave p=0.98 here instead of ~0.9998.
+    assert stats.mcnemar_exact(10**7, 10**7 + 2) == pytest.approx(0.99982, abs=1e-4)
+    assert stats._binom_cdf(10**7, 2 * 10**7) == pytest.approx(0.5000892, abs=1e-6)
 
 
 def test_required_cases_huge_ratio_returns_instead_of_hanging():
