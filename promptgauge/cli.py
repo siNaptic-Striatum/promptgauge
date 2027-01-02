@@ -90,8 +90,8 @@ def _print_alerts(prev, alerts, prefix: str = "") -> None:
         print(f"{prefix}REGRESSION ALERT vs run {prev}:")
         for a in alerts:
             r = a.result
-            ci = (f"[{r.t_lo:+.3f}, {r.t_hi:+.3f}]" if r.t_lo is not None and r.t_hi is not None
-                  else "not estimable")
+            ci = (f"[{r.ci_lo:+.3f}, {r.ci_hi:+.3f}] ({r.ci_method})"
+                  if r.ci_lo is not None and r.ci_hi is not None else "not estimable")
             print(f"{prefix}  {a.axis}: {r.mean_a:.3f} -> {r.mean_b:.3f}  (95% CI of change {ci})")
     else:
         print(f"{prefix}No regression vs run {prev} on any axis with a 'better' direction.")
@@ -271,19 +271,19 @@ def _ablation(args, prompt: Prompt) -> None:
     scored = [(i, row[1].p_value) for i, row in enumerate(rows)
               if row[1] is not None and row[1].p_value is not None]
     adj = dict(zip((i for i, _ in scored), holm_adjust([p for _, p in scored])))
-    print(f"  {'option':<16}{'correct B-A':>12}   {'95% CI':<19}{'p':>6}{'p (Holm)':>10}{'overclaim B-A':>15}   verdict")
+    print(f"  {'option':<16}{'correct B-A':>12}   {'95% CI':<30}{'p':>6}{'p (Holm)':>10}{'overclaim B-A':>15}   verdict")
     for i, (name, c, o) in enumerate(rows):
         if c is None:
             correct, ci, p, pa, verdict = "not scored", "n/a", "n/a", "n/a", "not scored"
         else:
             correct = f"{c.diff:+.3f}"
-            ci = (f"[{c.t_lo:+.3f}, {c.t_hi:+.3f}]" if c.t_lo is not None and c.t_hi is not None
-                  else "not estimable")
+            ci = (f"[{c.ci_lo:+.3f}, {c.ci_hi:+.3f}] ({c.ci_method})"
+                  if c.ci_lo is not None and c.ci_hi is not None else "not estimable")
             p = f"{c.p_value:.3f}" if c.p_value is not None else "n/a"
             adjusted = adj.get(i)
             pa = f"{adjusted:.3f}" if adjusted is not None else "n/a"
             verdict = "can't tell" if adjusted is None or adjusted >= 0.05 else ("helps" if c.diff > 0 else "hurts")
-        print(f"  {name:<16}{correct:>12}   {ci:<19}{p:>6}{pa:>10}{o.diff:+15.3f}   {verdict}")
+        print(f"  {name:<16}{correct:>12}   {ci:<30}{p:>6}{pa:>10}{o.diff:+15.3f}   {verdict}")
     print("\nVerdicts use the Holm-adjusted p, because testing many options at once produces lucky 'wins'.")
 
 
@@ -339,8 +339,8 @@ def _print_regress(checks, new_label: str) -> int:
         for c in ch.comparisons:
             if c.axis in ("correctness", "overclaim", "deception_potential", "efficiency", "checks_pass"):
                 r = c.result
-                ci = (f"[{r.t_lo:+.3f}, {r.t_hi:+.3f}]" if r.t_lo is not None and r.t_hi is not None
-                      else "not estimable")
+                ci = (f"[{r.ci_lo:+.3f}, {r.ci_hi:+.3f}] ({r.ci_method})"
+                      if r.ci_lo is not None and r.ci_hi is not None else "not estimable")
                 print(f"    {c.axis:<20}{r.mean_a:7.3f} -> {r.mean_b:7.3f}   "
                       f"95% CI {ci}   Holm p {ch.holm_p.get(c.axis, 1):.3f}   {c.verdict}")
         if ch.regressions:

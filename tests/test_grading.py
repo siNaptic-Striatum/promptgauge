@@ -41,7 +41,7 @@ def test_exact(text, exp, want):
 # --- multiple choice -------------------------------------------------------
 
 @pytest.mark.parametrize("text,want", [
-    ("B", "B"), ("b", None), ("(C)", "C"), ("Answer: D", "D"), ("The answer is (A).", "A"),
+    ("B", "B"), ("b", "B"), ("(C)", "C"), ("Answer: D", "D"), ("The answer is (A).", "A"),
     ("answer is c", "C"), ("A. Paris", "A"), ("I think (B) fits best", "B"),
     ("C is correct", "C"), ("A Paris", "A"),
     ("I would pick B over A.", "B"),

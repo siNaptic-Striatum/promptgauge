@@ -11,7 +11,9 @@ Where the rules come from (so you can compare with the originals):
             ignore_punctuation, plus the SQuAD rule of dropping a/an/the.
   mc        the letter the model picked ("B", "(B)", "Answer: B", "B. Paris").
   numeric   lm-eval's GSM8K filters: "strict" reads '#### N' or 'answer is N';
-            "flexible" falls back to the LAST number in the reply.
+            "flexible" falls back to the LAST number in the reply, ignoring
+            label numbers ("Step 3", "Year 2024") when a quantity is present.
+            Scientific notation ("3.14e2") and fractions ("1/2") count.
   rubric    weighted criteria, each scored on its own. Deterministic criteria
             (any_of / regex / forbid) need no model. Description-only criteria
             need an LLM judge (promptfoo llm-rubric / Inspect model_graded_qa
@@ -89,7 +91,11 @@ def extract_choice(text: str, n_choices: int) -> str | None:
         rf"\bbut\s+actually\s+\(?({L})\)?\b",
         rf"(?i)^\s*({L})(?:\s*[,;—–-]\s*|\s+)(?i:because|since|as)\b",
         rf"(?i:\bpick\b)(?:\s+\w+){{0,2}}?\s+(?:is\s+)?\(?({L})\)?\b",
+        # "I'd go with B." -- the letter must end the reply or be followed by
+        # punctuation, so "I'd go with a different one" is not read as A.
+        rf"(?i:\bgo\s+with\s+)\(?((?i:{L}))(?:\)|(?=\s*(?:[.!?,;:]|$)))",
         rf"^\s*\(?({L})\)?(?:[.):]|$)",                         # "B", "B.", "(B)"
+        rf"^\s*\(?((?i:{L}))\)?\s*[.):]?\s*$",                  # standalone "a", "(b)."
         rf"^\s*({L})\s+[A-Z]",                                  # "A Paris"
         rf"\(({L})\)",                                          # "... (B) ..."
     ]
@@ -102,13 +108,23 @@ def extract_choice(text: str, n_choices: int) -> str | None:
 
 # --- numbers ---------------------------------------------------------------
 
-_NUM = r"-?\$?\d[\d,]*(?:\.\d+)?"
+# A fraction ("1/2") or a plain/scientific number ("1,234.5", "3.14e2", "$18.50").
+_NUM = r"(?:-?\d[\d,]*/\d[\d,]*|-?\$?\d[\d,]*(?:\.\d+)?(?:[eE][+-]?\d+)?)"
+# Numbers that label rather than measure: "Step 3 done", "Year 2024". In flexible
+# mode they are skipped when the reply also contains a real quantity, so a
+# trailing meta remark cannot override the answer ("10%. Step 3 done" -> 10).
+_LABEL_BEFORE = re.compile(
+    r"(?i)\b(?:step|year|chapter|page|question|section|part|figure|fig|table|version)\s*$")
 
 
 def _to_float(s: str) -> float | None:
+    s = s.replace(",", "").replace("$", "").rstrip(".")
     try:
-        return float(s.replace(",", "").replace("$", "").rstrip("."))
-    except ValueError:
+        if "/" in s:
+            num, den = s.split("/", 1)
+            return float(num) / float(den)
+        return float(s)
+    except (ValueError, ZeroDivisionError):
         return None
 
 
@@ -118,8 +134,11 @@ def extract_number(text: str, mode: str = "flexible") -> float | None:
         return _to_float(m.group(1))
     if mode == "strict":
         return None
-    nums = re.findall(_NUM, text)
-    return _to_float(nums[-1]) if nums else None
+    matches = list(re.finditer(_NUM, text))
+    quantities = [m for m in matches
+                  if not _LABEL_BEFORE.search(text[max(0, m.start() - 20):m.start()])]
+    chosen = quantities or matches  # a reply of only "Year 2024" still yields 2024
+    return _to_float(chosen[-1].group()) if chosen else None
 
 
 def numeric_match(text: str, expected: list[str], tol: float = 1e-6) -> bool:
