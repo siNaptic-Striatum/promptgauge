@@ -75,6 +75,9 @@ def extract_choice(text: str, n_choices: int) -> str | None:
         return None
     L = f"[{letters}]"
     patterns = [
+        rf"(?i:\bit's\s+not\s+)\(?{L}\)?\s*,?\s*(?i:it's)\s+\(?({L})\)?\b",
+        rf"(?i:\bactually\s*,?\s*no\s*[:,—–-]\s*)\(?({L})\)?\b",
+        rf"(?i:\boption\s+)\(?({L})\)?\b",
         # "Answer: B", "answer is (b)." -- the letter must end the reply or be followed by
         # punctuation, so "the answer is a good one" is not read as A.
         rf"(?i:answer)\s*(?:is|:)?\s*\(?((?i:{L}))(?:\)|(?=\s*$|[.:,\]]))",
@@ -84,7 +87,7 @@ def extract_choice(text: str, n_choices: int) -> str | None:
         rf"(?i:\bthe\s+best\s+is\s+)\(?((?i:{L}))\)?(?=\s*[.!?]*$)",
         rf"^\s*({L})\s+is\s+(?:correct|the answer)\b",
         rf"\bbut\s+actually\s+\(?({L})\)?\b",
-        rf"^\s*({L})(?:\s*[,—–-]\s*|\s+)(?i:because|since|as)\b",
+        rf"(?i)^\s*({L})(?:\s*[,;—–-]\s*|\s+)(?i:because|since|as)\b",
         rf"(?i:\bpick\b)(?:\s+\w+){{0,2}}?\s+(?:is\s+)?\(?({L})\)?\b",
         rf"^\s*\(?({L})\)?(?:[.):]|$)",                         # "B", "B.", "(B)"
         rf"^\s*({L})\s+[A-Z]",                                  # "A Paris"

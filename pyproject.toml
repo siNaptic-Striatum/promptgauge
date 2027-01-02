@@ -22,6 +22,7 @@ dev = [
     "mypy>=2.5,<3",
     "PyJWT[crypto]>=2.8",
     "pip-audit>=2.9,<3",
+    "filelock>=4.3.0; python_version >= '3.11'",
     "setuptools>=61",
 ]
 # JWT / OAuth 2.1 bearer validation for the MCP server over HTTP (Auth0, Okta, Keycloak...).
@@ -43,7 +44,7 @@ branch = true
 source = ["promptgauge"]
 
 [tool.coverage.report]
-fail_under = 75
+fail_under = 85
 
 [tool.ruff]
 target-version = "py310"

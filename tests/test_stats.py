@@ -87,12 +87,41 @@ def test_downward_binary_flips_with_nonzero_spread_use_exact_mcnemar():
     assert r.t_hi is not None and -1.0 < r.t_hi < 0
 
 
-def test_binary_constant_nonzero_differences_have_no_estimated_interval():
-    a = {f"c{i}": [0.0] for i in range(3)}
-    b = {f"c{i}": [1.0] for i in range(3)}
+@pytest.mark.parametrize(("n", "expected_p"), [(3, 0.25), (10, 2 / 2**10)])
+def test_all_flip_binary_pairs_use_exact_mcnemar(n, expected_p):
+    a = {f"c{i}": [0.0] for i in range(n)}
+    b = {f"c{i}": [1.0] for i in range(n)}
     r = stats.paired_compare(a, b)
-    assert r.no_spread and r.diff == 1.0 and r.p_value is None
-    assert r.t_lo is r.t_hi is r.boot_lo is r.boot_hi is None
+    assert r.direction == "B higher"
+    assert r.p_value == pytest.approx(expected_p)
+    assert r.no_spread is False
+    if n == 3:
+        assert r.t_lo == pytest.approx(0.21, abs=0.02)
+        assert r.t_hi == pytest.approx(1.0)
+
+
+def test_two_case_single_binary_flip_has_no_degenerate_dz_interval():
+    r = stats.paired_compare({"a": [0.0], "b": [0.0]}, {"a": [1.0], "b": [0.0]})
+    assert r.effect_size == pytest.approx(1 / math.sqrt(2))
+    assert r.effect_size_lo is None and r.effect_size_hi is None
+
+
+@pytest.mark.parametrize("gap", [1e-300, 5e-324])
+def test_tiny_numeric_gaps_that_underflow_sd_do_not_divide_by_zero(gap):
+    a = {"c0": [0.0], "c1": [0.0]}
+    b = {"c0": [0.0], "c1": [gap]}
+    r = stats.paired_compare(a, b)
+    assert math.isfinite(r.diff)
+    assert r.p_value is None or math.isfinite(r.p_value)
+
+
+def test_large_raw_scores_use_the_paired_gap_scale():
+    a = {f"c{i}": [1_000_000.0] for i in range(3)}
+    b = {f"c{i}": [1_000_000.0 + (i + 1) * 0.5] for i in range(3)}
+    r = stats.paired_compare(a, b)
+    assert r.no_spread is False
+    assert r.t_lo is not None and r.t_hi is not None
+    assert r.p_value == pytest.approx(0.074, abs=0.001)
 
 
 def test_binary_shortcut_requires_binary_scores_not_unit_differences():

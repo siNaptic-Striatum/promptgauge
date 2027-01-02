@@ -36,7 +36,7 @@ def comparison_table(comps: list[AxisComparison], label_a: str, label_b: str, re
     adjusted = _holm_values(comps)
     lines = [f"A = {label_a}    B = {label_b}",
              f"{n} paired cases x {repeats} repeats (repeats averaged inside each case first)", ""]
-    head = (f"  {'axis':<18}{'A':>8}{'B':>9}{'B-A':>9}   {'95% CI (t)':<21}"
+    head = (f"  {'axis':<18}{'A':>8}{'B':>9}{'B-A':>9}   {'95% CI':<21}"
             f"{'bootstrap':<21}{'p':>6}{'paired dz (95% CI)':>27}{'p (Holm)':>10}  verdict")
     for prov in (OBSERVED, PROXY, PROVIDER):
         block = [c for c in comps if c.provenance == prov]
