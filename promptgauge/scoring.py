@@ -225,10 +225,13 @@ def score_response(case: Case, text: str, latency_ms: float, completion_tokens: 
         out["checks_pass"] = chk
     if completion_tokens is not None:
         out["completion_tokens"] = float(completion_tokens)
-    if logprobs:
-        m = sum(logprobs) / len(logprobs)
+    finite_logprobs = [x for x in logprobs or [] if math.isfinite(x)]
+    if finite_logprobs:
+        m = math.fsum(finite_logprobs) / len(finite_logprobs)
         out["mean_logprob"] = m
-        out["token_certainty"] = math.exp(m)
+        # A mean logprob above 0 is provider junk, not certainty above 1;
+        # cap instead of letting exp() overflow on absurd values.
+        out["token_certainty"] = math.exp(m) if m < 0 else 1.0
     return out
 
 

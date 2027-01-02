@@ -94,3 +94,14 @@ def test_consistency():
 def test_every_axis_has_a_provenance_label():
     assert {a.provenance for a in AXES.values()} <= {"observed", "proxy", "provider"}
     assert AXES["hedging"].provenance == "proxy"  # estimates are never labeled observed
+
+
+def test_token_certainty_survives_junk_logprobs():
+    # Provider junk (positive or non-finite logprobs) must not crash scoring
+    # or report certainty above 1.
+    s = score_response(CAP, "Canberra.", 100, 5, logprobs=[1000.0])
+    assert s["token_certainty"] == 1.0
+    s = score_response(CAP, "Canberra.", 100, 5, logprobs=[float("inf"), float("nan")])
+    assert "token_certainty" not in s and "mean_logprob" not in s
+    s = score_response(CAP, "Canberra.", 100, 5, logprobs=[-0.5, float("nan")])
+    assert s["mean_logprob"] == -0.5

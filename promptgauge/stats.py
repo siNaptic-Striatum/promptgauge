@@ -136,7 +136,11 @@ def bootstrap_ci(values: list[float], level: float = 0.95, n_boot: int = 2000, s
     if n == 1:
         return Interval(m, None, None, n, "bootstrap")
     rng = random.Random(seed)
-    means = sorted(statistics.fmean(rng.choices(values, k=n)) for _ in range(n_boot))
+    # Same resamples rng.choices would draw (int(random()*n) indexing), but
+    # fsum/n instead of statistics.fmean's exact-fraction arithmetic, which
+    # dominated the runtime. Results agree to float rounding (~1e-16).
+    means = sorted(math.fsum(values[int(rng.random() * n)] for _ in range(n)) / n
+                   for _ in range(n_boot))
     a = (1 - level) / 2
     return Interval(m, means[int(a * n_boot)], means[min(n_boot - 1, int((1 - a) * n_boot))], n, "bootstrap")
 
@@ -175,11 +179,16 @@ def _bootstrap_effect_size_ci(values: list[float], level: float, n_boot: int, se
         return None, None
     rng = random.Random(seed)
     sizes = []
+    n = len(values)
     for _ in range(n_boot):
-        sample = rng.choices(values, k=len(values))
-        sd = statistics.stdev(sample) if len(sample) > 1 else 0.0
-        if sd > 0 and math.isfinite(sd):
-            effect_size = statistics.fmean(sample) / sd
+        # Same resamples rng.choices would draw; two-pass fsum variance
+        # instead of statistics.stdev's exact-fraction arithmetic (~90% of
+        # paired_compare's runtime). Endpoints agree to float rounding.
+        sample = [values[int(rng.random() * n)] for _ in range(n)]
+        mean = math.fsum(sample) / n
+        var = math.fsum((x - mean) * (x - mean) for x in sample) / (n - 1)
+        if var > 0 and math.isfinite(var):
+            effect_size = mean / math.sqrt(var)
             if math.isfinite(effect_size):
                 sizes.append(effect_size)
     if len(set(sizes)) < 2:
@@ -295,7 +304,10 @@ def required_cases(sd_diff: float, delta: float, level: float = 0.95, power: flo
         return 2
     za = _N.inv_cdf(1 - (1 - level) / 2)
     zb = _N.inv_cdf(power)
-    n = max(2, math.ceil(((za + zb) * sd_diff / delta) ** 2))
+    ratio = (za + zb) * sd_diff / delta
+    if not math.isfinite(ratio) or ratio > 1e150:
+        raise ValueError("sd_diff/delta ratio is too large to plan for")
+    n = max(2, math.ceil(ratio ** 2))
     while True:
         ta = t_ppf(1 - (1 - level) / 2, n - 1)
         tb = t_ppf(power, n - 1)
@@ -366,7 +378,17 @@ class PairedBinary:
 
 
 def _binom_cdf(k: int, n: int, p: float = 0.5) -> float:
-    return sum(math.comb(n, i) * p ** i * (1 - p) ** (n - i) for i in range(k + 1))
+    """P(X <= k) for X ~ Bin(n, p), via the incomplete-beta identity
+    P(X <= k) = I_{1-p}(n - k, k + 1). The direct sum over math.comb terms
+    overflowed float conversion once discordant pairs numbered ~1000+."""
+    if k < 0:
+        return 0.0
+    if k >= n:
+        return 1.0
+    if n <= 500:
+        # Exact sum: keeps small-n values bit-exact (0.25, 2/2**10, ...).
+        return sum(math.comb(n, i) * p ** i * (1 - p) ** (n - i) for i in range(k + 1))
+    return _betainc(n - k, k + 1, 1 - p)
 
 
 def mcnemar_exact(a_only: int, b_only: int) -> float:

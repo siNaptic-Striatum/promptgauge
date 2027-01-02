@@ -216,3 +216,20 @@ def test_variance_split_advice():
     # Repeats disagree, case means equal -> more repeats.
     s2 = {"a": [1.0, 0.0], "b": [0.0, 1.0]}
     assert "more repeats" in stats.variance_split(s2).advice
+
+
+def test_mcnemar_exact_large_discordant_counts_do_not_overflow():
+    # The direct math.comb sum overflowed float conversion around 1000+
+    # discordant pairs; the incomplete-beta form must stay finite and sane.
+    p = stats.mcnemar_exact(900, 1100)
+    assert 0.0 < p < 0.001
+    assert stats.mcnemar_exact(5000, 5200) == pytest.approx(0.0488, abs=0.001)
+    # Symmetry and agreement with the small-n exact values.
+    assert stats.mcnemar_exact(1100, 900) == pytest.approx(p)
+    assert stats.mcnemar_exact(0, 3) == pytest.approx(0.25)
+    assert stats.mcnemar_exact(2, 8) == pytest.approx(0.109375)
+
+
+def test_required_cases_rejects_unplannable_ratio():
+    with pytest.raises(ValueError, match="too large"):
+        stats.required_cases(1e308, 1e-308)
