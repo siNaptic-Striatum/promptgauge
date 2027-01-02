@@ -50,7 +50,8 @@ AXES: dict[str, Axis] = {a.name: a for a in [
     Axis("consistency", PROXY, +1, "share of repeats giving the same normalized answer (per case)"),
     Axis("completion_tokens", PROVIDER, 0, "output tokens reported by the API"),
     Axis("mean_logprob", PROVIDER, 0, "mean log-probability of the output tokens, as the API reports it "
-         "(only providers/models that return logprobs)"),
+         "(only providers/models that return logprobs; omitted when the provider "
+         "returns impossible values -- non-finite or positive -- instead of guessing)"),
     Axis("token_certainty", PROXY, 0, "exp(mean_logprob): geometric-mean probability of the sampled tokens. "
          "A behavioral proxy from the output distribution, NOT an activation or internal state"),
     Axis("checks_pass", OBSERVED, +1, "share of the case's format checks passed (regex, max_words, is_json ...)"),
@@ -225,13 +226,20 @@ def score_response(case: Case, text: str, latency_ms: float, completion_tokens: 
         out["checks_pass"] = chk
     if completion_tokens is not None:
         out["completion_tokens"] = float(completion_tokens)
-    finite_logprobs = [x for x in logprobs or [] if math.isfinite(x)]
-    if finite_logprobs:
-        m = math.fsum(finite_logprobs) / len(finite_logprobs)
-        out["mean_logprob"] = m
-        # A mean logprob above 0 is provider junk, not certainty above 1;
-        # cap instead of letting exp() overflow on absurd values.
-        out["token_certainty"] = math.exp(m) if m < 0 else 1.0
+    if logprobs and all(math.isfinite(x) for x in logprobs):
+        # Scaled mean: fsum of huge finite values (e.g. [1e308, 1e308])
+        # raises OverflowError even though the mean is representable.
+        scale = max(abs(x) for x in logprobs)
+        m = scale * (math.fsum(x / scale for x in logprobs) / len(logprobs)) if scale else 0.0
+        if m <= 0:
+            out["mean_logprob"] = m
+            out["token_certainty"] = math.exp(m)
+        # A positive mean logprob is provider junk, not certainty above 1,
+        # and a non-finite token logprob is not a probability at all.
+        # Either way the axes are not estimable: omit them (like the
+        # all-non-finite case) rather than silently dropping tokens,
+        # capping certainty, or storing a junk scale that poisons
+        # downstream paired comparisons.
     return out
 
 

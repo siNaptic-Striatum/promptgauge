@@ -235,6 +235,34 @@ def test_required_cases_rejects_unplannable_ratio():
         stats.required_cases(1e308, 1e-308)
 
 
+def test_required_cases_huge_ratio_returns_instead_of_hanging():
+    # Regression: at sd/delta ~1e8 the t-corrected target used garbage
+    # t_ppf values (df/(df+t^2) rounds to 1) and the increment-by-1 loop
+    # never finished -- reachable from report/dashboard planning notes
+    # with a tiny nonzero diff. The normal-approx answer must come back.
+    n = stats.required_cases(1.0, 1e-8)
+    assert n == pytest.approx(7.848879734349085e16, rel=1e-9)
+    assert stats.required_cases(1e9, 1.0) == pytest.approx(7.84887973434915e18, rel=1e-9)
+    # t quantiles at huge df approach the normal quantile, not garbage.
+    assert stats.t_ppf(0.975, 10**18) == pytest.approx(1.959963984540054, abs=1e-9)
+
+
+@pytest.mark.parametrize("scale", [3e154, 1e200, 1e-160, 1e-200])
+def test_effect_size_bootstrap_is_scale_invariant(scale):
+    # Regression: the two-pass fsum variance overflowed (crash) or
+    # underflowed (silently None CI) at extreme scales, even though dz
+    # is scale-invariant. Endpoints must match the unscaled run.
+    base = [0.1, -0.2, 0.4, 0.3, -0.1, 0.2]
+    a = {f"c{i}": [0.0] for i in range(6)}
+    plain = stats.paired_compare(a, {f"c{i}": [v] for i, v in enumerate(base)}, seed=7)
+    scaled = stats.paired_compare(a, {f"c{i}": [v * scale] for i, v in enumerate(base)}, seed=7)
+    assert scaled.effect_size == pytest.approx(plain.effect_size, rel=1e-12)
+    assert scaled.effect_size_lo == pytest.approx(plain.effect_size_lo, rel=1e-9)
+    assert scaled.effect_size_hi == pytest.approx(plain.effect_size_hi, rel=1e-9)
+    assert scaled.boot_lo == pytest.approx(plain.boot_lo * scale, rel=1e-9)
+    assert scaled.boot_hi == pytest.approx(plain.boot_hi * scale, rel=1e-9)
+
+
 def test_fused_bootstrap_matches_separate_calls_bit_exactly():
     # paired_compare fuses the mean and effect-size bootstraps over one
     # resample stream; endpoints must equal the separate public calls.

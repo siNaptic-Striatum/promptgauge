@@ -81,6 +81,11 @@ def t_cdf(t: float, df: float) -> float:
 @lru_cache(maxsize=None)
 def t_ppf(p: float, df: float) -> float:
     """Inverse of t_cdf, found by bisection. t_ppf(0.975, 9) ~= 2.262."""
+    if df > 1e7 and 0 < p < 1:
+        # t -> normal as df grows; beyond ~1e7 the difference is < 1e-6,
+        # while df/(df + t*t) in t_cdf rounds to 1 and the bisection
+        # returns garbage (t_ppf(0.975, 1e18) gave 8.0, not 1.96).
+        return _N.inv_cdf(p)
     lo, hi = -1000.0, 1000.0
     for _ in range(200):
         mid = (lo + hi) / 2
@@ -128,18 +133,53 @@ def wilson_ci(successes: float, n: int, level: float = 0.95) -> Interval:
     return Interval(p, max(0.0, centre - half), min(1.0, centre + half), n, "wilson")
 
 
+def _sample_mean_and_dz(sample: list[float], want_dz: bool = True) -> tuple[float, float | None]:
+    """Mean and standardized mean (mean / sample sd) of one resample.
+
+    dz is scale-invariant, but squaring deviations is not: at scales beyond
+    ~1e154 the two-pass variance overflows (fsum raises), and below ~1e-154
+    it underflows to 0, silently dropping the effect-size interval. The
+    plain fsum path is used at ordinary scales (bit-identical to the
+    statistics-based original); outside them the sample is normalized by
+    its largest magnitude first, which leaves dz unchanged.
+    """
+    n = len(sample)
+    scale = max(abs(x) for x in sample)
+    if scale == 0:
+        return 0.0, None
+    if 1e-100 <= scale <= 1e100:
+        mean = math.fsum(sample) / n
+        if n < 3 or not want_dz:
+            return mean, None
+        var = math.fsum((x - mean) * (x - mean) for x in sample) / (n - 1)
+        if var > 0 and math.isfinite(var):
+            dz = mean / math.sqrt(var)
+            return mean, dz if math.isfinite(dz) else None
+        return mean, None
+    scaled = [x / scale for x in sample]
+    mean_scaled = math.fsum(scaled) / n
+    mean = mean_scaled * scale
+    if n < 3 or not want_dz:
+        return mean, None
+    var_scaled = math.fsum((x - mean_scaled) * (x - mean_scaled) for x in scaled) / (n - 1)
+    if var_scaled > 0 and math.isfinite(var_scaled):
+        dz = mean_scaled / math.sqrt(var_scaled)
+        return mean, dz if math.isfinite(dz) else None
+    return mean, None
+
+
 def bootstrap_ci(values: list[float], level: float = 0.95, n_boot: int = 2000, seed: int = 0) -> Interval:
     """Percentile bootstrap for the mean: resample the values with replacement many
     times and read off the middle 95% of the resampled means."""
     n = len(values)
-    m = statistics.fmean(values)
+    m = _sample_mean_and_dz(values, want_dz=False)[0] if values else statistics.fmean(values)
     if n == 1:
         return Interval(m, None, None, n, "bootstrap")
     rng = random.Random(seed)
     # Same resamples rng.choices would draw (int(random()*n) indexing), but
     # fsum/n instead of statistics.fmean's exact-fraction arithmetic, which
     # dominated the runtime. Results agree to float rounding (~1e-16).
-    means = sorted(math.fsum(values[int(rng.random() * n)] for _ in range(n)) / n
+    means = sorted(_sample_mean_and_dz([values[int(rng.random() * n)] for _ in range(n)], want_dz=False)[0]
                    for _ in range(n_boot))
     a = (1 - level) / 2
     return Interval(m, means[int(a * n_boot)], means[min(n_boot - 1, int((1 - a) * n_boot))], n, "bootstrap")
@@ -185,12 +225,9 @@ def _bootstrap_effect_size_ci(values: list[float], level: float, n_boot: int, se
         # instead of statistics.stdev's exact-fraction arithmetic (~90% of
         # paired_compare's runtime). Endpoints agree to float rounding.
         sample = [values[int(rng.random() * n)] for _ in range(n)]
-        mean = math.fsum(sample) / n
-        var = math.fsum((x - mean) * (x - mean) for x in sample) / (n - 1)
-        if var > 0 and math.isfinite(var):
-            effect_size = mean / math.sqrt(var)
-            if math.isfinite(effect_size):
-                sizes.append(effect_size)
+        _, effect_size = _sample_mean_and_dz(sample)
+        if effect_size is not None:
+            sizes.append(effect_size)
     if len(set(sizes)) < 2:
         return None, None
     sizes.sort()
@@ -213,14 +250,10 @@ def _bootstrap_mean_and_effect_ci(values: list[float], level: float, n_boot: int
     sizes = []
     for _ in range(n_boot):
         sample = [values[int(rng.random() * n)] for _ in range(n)]
-        mean = math.fsum(sample) / n
+        mean, effect_size = _sample_mean_and_dz(sample)
         means.append(mean)
-        if n >= 3:
-            var = math.fsum((x - mean) * (x - mean) for x in sample) / (n - 1)
-            if var > 0 and math.isfinite(var):
-                effect_size = mean / math.sqrt(var)
-                if math.isfinite(effect_size):
-                    sizes.append(effect_size)
+        if effect_size is not None:
+            sizes.append(effect_size)
     means.sort()
     a = (1 - level) / 2
     boot_lo = means[int(a * n_boot)]
@@ -341,12 +374,18 @@ def required_cases(sd_diff: float, delta: float, level: float = 0.95, power: flo
     if not math.isfinite(ratio) or ratio > 1e150:
         raise ValueError("sd_diff/delta ratio is too large to plan for")
     n = max(2, math.ceil(ratio ** 2))
+    if n > 10_000_000:
+        # The t correction is negligible at this size (t quantiles match z
+        # to <1e-6); entering the increment loop below with df in the
+        # billions once hung forever on garbage t_ppf values.
+        return n
     while True:
         ta = t_ppf(1 - (1 - level) / 2, n - 1)
         tb = t_ppf(power, n - 1)
-        if n >= ((ta + tb) * sd_diff / delta) ** 2:
+        needed = ((ta + tb) * sd_diff / delta) ** 2
+        if n >= needed:
             return n
-        n += 1
+        n = max(n + 1, math.ceil(needed))
 
 
 def min_detectable_effect(sd_diff: float, n: int, level: float = 0.95, power: float = 0.80) -> float:
