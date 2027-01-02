@@ -47,9 +47,10 @@ def comparison_table(comps: list[AxisComparison], label_a: str, label_b: str, re
             bootstrap = (f"[{r.boot_lo:7.3f}, {r.boot_hi:7.3f}]"
                          if r.boot_lo is not None and r.boot_hi is not None else "not estimable")
             p_value = f"{r.p_value:5.3f}" if r.p_value is not None else "  n/a"
+            verdict = f"{c.verdict} (no spread)" if r.no_spread else c.verdict
             lines.append(
                 f"  {c.axis:<18}{_fmt(r.mean_a)}{_fmt(r.mean_b)} {_fmt(r.diff)}   "
-                f"{ci:<21}   {bootstrap:<21}   {p_value}  {c.verdict}"
+                f"{ci:<21}   {bootstrap:<21}   {p_value}  {verdict}"
             )
         lines.append("")
     return "\n".join(lines)
@@ -62,7 +63,10 @@ def planning_notes(comps: list[AxisComparison], scores_a: dict, scores_b: dict, 
         return ""
     r = c.result
     out = [f"Planning ({axis}):"]
-    if r.n_cases < 2:
+    if r.no_spread:
+        out.append(f"  Observed difference: {r.diff:+.3f}; no spread across paired case differences, "
+                   "so uncertainty cannot be estimated from this sample.")
+    elif r.n_cases < 2:
         out.append("  At least 2 paired cases are needed to estimate uncertainty.")
     else:
         mde = min_detectable_effect(r.sd_diff, r.n_cases)
@@ -145,7 +149,7 @@ def to_dict(comps: list[AxisComparison], run_a: int, run_b: int, binary: PairedB
             "n_cases": c.result.n_cases, "mean_a": c.result.mean_a, "mean_b": c.result.mean_b,
             "diff": c.result.diff, "sd_diff": c.result.sd_diff, "ci_t": [c.result.t_lo, c.result.t_hi],
             "ci_bootstrap": [c.result.boot_lo, c.result.boot_hi], "p_value": c.result.p_value,
-            "verdict": c.verdict,
+            "verdict": c.verdict, "no_spread": c.result.no_spread,
         } for c in comps],
     }
     if binary is not None:

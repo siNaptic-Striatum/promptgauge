@@ -78,10 +78,13 @@ def extract_choice(text: str, n_choices: int) -> str | None:
         # "Answer: B", "answer is (b)." -- the letter must end the reply or be followed by
         # punctuation, so "the answer is a good one" is not read as A.
         rf"(?i:answer)\s*(?:is|:)?\s*\(?((?i:{L}))(?:\)|(?=\s*$|[.:,\]]))",
-        rf"(?i:\b(?:my\s+)?(?:choice|pick)\s*:\s*)\(?({L})\)?(?=\s*$|[.,;:])",
-        rf"(?i:\b(?:so|therefore|thus)\s+)\(?({L})\)?(?=\s*[.!?]*$)",
+        rf"(?i:\b(?:my\s+)?(?:choice|pick)\s*(?::|is)\s*)\(?((?i:{L}))\)?(?=\s*$|[.,;:])",
+        rf"(?i:\b(?:so|therefore|thus),?\s+)\(?((?i:{L}))\)?(?=\s*[.!?]*$)",
+        rf"(?:,|\bbut)\s*\(?((?i:{L}))\)?(?=\s*[.!?]*$)",
+        rf"^\s*({L})\s+is\s+(?:correct|the answer)\b",
         rf"(?i:\bpick\b)(?:\s+\w+){{0,2}}?\s+(?:is\s+)?\(?({L})\)?\b",
-        rf"^\s*\(?({L})\)?(?:[.):\s]|$)",                       # "B", "B.", "(B) Paris"
+        rf"^\s*\(?({L})\)?(?:[.):]|$)",                         # "B", "B.", "(B)"
+        rf"^\s*({L})\s+[A-Z]",                                  # "A Paris"
         rf"\(({L})\)",                                          # "... (B) ..."
     ]
     for pat in patterns:
