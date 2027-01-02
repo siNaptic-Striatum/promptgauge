@@ -92,13 +92,25 @@ def test_binary_shortcut_requires_binary_scores_not_unit_differences():
     assert r.mean_a == pytest.approx(200.0)
     assert r.mean_b == pytest.approx(201.0)
     assert r.diff == pytest.approx(1.0)
-    assert r.p_value == pytest.approx(0.0)
+    assert r.p_value is None
+    assert r.t_lo is r.t_hi is r.boot_lo is r.boot_hi is None
+    assert r.direction == "can't tell"
+
+
+def test_constant_nonbinary_differences_do_not_claim_zero_uncertainty():
+    a = {"c1": [0.1], "c2": [0.2], "c3": [0.3]}
+    b = {"c1": [0.2], "c2": [0.3], "c3": [0.4]}
+    r = stats.paired_compare(a, b)
+    assert r.diff == pytest.approx(0.1)
+    assert r.p_value is None
+    assert r.t_lo is r.t_hi is r.boot_lo is r.boot_hi is None
+    assert r.direction == "can't tell"
 
 
 def test_pairing_beats_unpaired_when_cases_differ_in_difficulty():
-    # Case difficulty varies a lot, but B is consistently +0.1 on every case.
+    # Case difficulty varies a lot, but B is consistently about +0.1 on every case.
     a = {f"c{i}": [i / 20] for i in range(15)}
-    b = {f"c{i}": [i / 20 + 0.1] for i in range(15)}
+    b = {f"c{i}": [i / 20 + 0.1 + (i % 4) * 0.005] for i in range(15)}
     r = stats.paired_compare(a, b)
     assert r.direction == "B higher"  # unpaired intervals would overlap heavily
 

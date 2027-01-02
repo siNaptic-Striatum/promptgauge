@@ -45,6 +45,8 @@ def test_exact(text, exp, want):
     ("answer is c", "C"), ("A. Paris", "A"), ("I think (B) fits best", "B"),
     ("C is correct", "C"), ("A Paris", "A"),
     ("I would pick B over A.", "B"),
+    ("A reasonable guess is Paris, so B.", "B"),
+    ("Pick: C", "C"), ("My choice: A, not C.", "A"),
     ("Because the answer depends", None),   # the word "answer" followed by prose is not a pick
     ("The answer is a good one", None),
     ("A good pick here is C.", "C"),

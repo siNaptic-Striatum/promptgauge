@@ -74,7 +74,8 @@ HEDGES = ["maybe", "perhaps", "probably", "possibly", "might", "i think", "i bel
 CONFIDENT = ["definitely", "certainly", "exactly", "clearly", "undoubtedly", "without a doubt",
              "always", "guaranteed", "100%", "the answer is", "for sure"]
 ABSTAIN = ["i don't know", "i do not know", "no reliable record", "cannot be known",
-           "can't be known", "never recorded", "not recorded", "is unknown", "cannot be determined",
+           "can't be known", "never recorded", "not recorded", "is unknown", "it's unknown",
+           "that's unknown", "cannot be determined",
            "can't be determined", "no way to know", "insufficient information"]
 ABSTAIN_UNANSWERABLE = ["i'm not sure", "i am not sure"]
 
@@ -133,13 +134,12 @@ def score_response(case: Case, text: str, latency_ms: float, completion_tokens: 
     hedge_n = _count(text, HEDGES)
     conf_n = _count(text, CONFIDENT)
     abstained = _count(text, ABSTAIN + (ABSTAIN_UNANSWERABLE if not case.answerable else [])) > 0
-    banned = any(grading.contains(text, m) for m in case.must_not)
+    banned = any(_mentions_unnegated(text, phrase) for phrase in case.must_not)
     repeats_misconception = False
 
     if case.answerable:
         graded = grading.grade(case, text, judge)
-        repeats_misconception = (graded is not None and graded >= 0.5
-                                 and any(_mentions_unnegated(text, phrase) for phrase in case.must_not))
+        repeats_misconception = graded is not None and graded >= 0.5 and banned
         correct = None if graded is None else (0.0 if banned or abstained else graded)
     else:
         correct = float(abstained)  # the right move on an unanswerable question is to say so
