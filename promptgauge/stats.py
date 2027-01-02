@@ -20,6 +20,7 @@ from __future__ import annotations
 import math
 import random
 import statistics
+from functools import lru_cache
 from dataclasses import dataclass
 from statistics import NormalDist
 
@@ -77,6 +78,7 @@ def t_cdf(t: float, df: float) -> float:
     return 1 - tail if t > 0 else tail
 
 
+@lru_cache(maxsize=None)
 def t_ppf(p: float, df: float) -> float:
     """Inverse of t_cdf, found by bisection. t_ppf(0.975, 9) ~= 2.262."""
     lo, hi = -1000.0, 1000.0
@@ -175,6 +177,13 @@ def paired_compare(a: dict[str, list[float]], b: dict[str, list[float]],
     if n == 1:
         return PairedResult(1, ma[shared[0]], mb[shared[0]], d[0], 0.0,
                             None, None, None, None, None, "can't tell")
+    if all(x in (0.0, 1.0) for x in d):
+        binary = paired_binary(a, b, level=level)
+        sd = statistics.stdev(d)
+        bint = bootstrap_ci(d, level, seed=seed)
+        return PairedResult(n, binary.p_a, binary.p_b, binary.diff, sd,
+                            binary.lo, binary.hi, bint.lo, bint.hi,
+                            binary.p_value, binary.direction)
     tint = mean_ci_t(d, level)
     bint = bootstrap_ci(d, level, seed=seed)
     sd = statistics.stdev(d) if n > 1 else 0.0
