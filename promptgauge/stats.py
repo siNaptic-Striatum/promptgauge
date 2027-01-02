@@ -198,6 +198,40 @@ def _bootstrap_effect_size_ci(values: list[float], level: float, n_boot: int, se
     return sizes[int(alpha * len(sizes))], sizes[min(len(sizes) - 1, int((1 - alpha) * len(sizes)))]
 
 
+def _bootstrap_mean_and_effect_ci(values: list[float], level: float, n_boot: int, seed: int
+                                  ) -> tuple[float, float, float | None, float | None]:
+    """Fused bootstrap_ci + _bootstrap_effect_size_ci over one resample stream.
+
+    paired_compare needs both intervals from the same seed, so the two calls
+    drew identical resamples and recomputed each resample mean. Drawing once
+    and collecting both the mean and dz per resample gives bit-identical
+    endpoints with half the RNG draws. Requires len(values) >= 2.
+    """
+    rng = random.Random(seed)
+    n = len(values)
+    means = []
+    sizes = []
+    for _ in range(n_boot):
+        sample = [values[int(rng.random() * n)] for _ in range(n)]
+        mean = math.fsum(sample) / n
+        means.append(mean)
+        if n >= 3:
+            var = math.fsum((x - mean) * (x - mean) for x in sample) / (n - 1)
+            if var > 0 and math.isfinite(var):
+                effect_size = mean / math.sqrt(var)
+                if math.isfinite(effect_size):
+                    sizes.append(effect_size)
+    means.sort()
+    a = (1 - level) / 2
+    boot_lo = means[int(a * n_boot)]
+    boot_hi = means[min(n_boot - 1, int((1 - a) * n_boot))]
+    if len(set(sizes)) < 2:
+        return boot_lo, boot_hi, None, None
+    sizes.sort()
+    return (boot_lo, boot_hi,
+            sizes[int(a * len(sizes))], sizes[min(len(sizes) - 1, int((1 - a) * len(sizes)))])
+
+
 def per_case_means(scores: dict[str, list[float]]) -> dict[str, float]:
     """Average the repeats inside each case. Repeats of one case are correlated,
     so treating them as extra cases would make intervals falsely narrow."""
@@ -222,14 +256,14 @@ def paired_compare(a: dict[str, list[float]], b: dict[str, list[float]],
             return PairedResult(n, binary.p_a, binary.p_b, binary.diff, 0.0,
                                 None, None, None, None, binary.p_value, binary.direction, True)
         sd = statistics.stdev(d)
-        bint = bootstrap_ci(d, level, seed=seed)
         effect_size = binary.diff / sd if sd > 0 and math.isfinite(sd) else None
         if effect_size is not None and not math.isfinite(effect_size):
             effect_size = None
-        effect_lo, effect_hi = (_bootstrap_effect_size_ci(d, level, 2000, seed)
-                                if effect_size is not None else (None, None))
+        boot_lo, boot_hi, effect_lo, effect_hi = _bootstrap_mean_and_effect_ci(d, level, 2000, seed)
+        if effect_size is None:
+            effect_lo = effect_hi = None
         return PairedResult(n, binary.p_a, binary.p_b, binary.diff, sd,
-                            binary.lo, binary.hi, bint.lo, bint.hi,
+                            binary.lo, binary.hi, boot_lo, boot_hi,
                             binary.p_value, binary.direction,
                             effect_size=effect_size, effect_size_lo=effect_lo, effect_size_hi=effect_hi)
     gap_scale = max(abs(value) for value in d)
@@ -247,7 +281,6 @@ def paired_compare(a: dict[str, list[float]], b: dict[str, list[float]],
                             statistics.fmean(mb[c] for c in shared), diff, sd,
                             None, None, None, None, None, "can't tell", True)
     tint = mean_ci_t(d, level)
-    bint = bootstrap_ci(d, level, seed=seed)
     effect_size = tint.estimate / sd
     t_stat = effect_size * math.sqrt(n)
     if not math.isfinite(effect_size) or not math.isfinite(t_stat):
@@ -256,7 +289,7 @@ def paired_compare(a: dict[str, list[float]], b: dict[str, list[float]],
         return PairedResult(n, statistics.fmean(ma[c] for c in shared),
                             statistics.fmean(mb[c] for c in shared), tint.estimate, sd,
                             None, None, None, None, None, "can't tell", True)
-    effect_lo, effect_hi = _bootstrap_effect_size_ci(d, level, 2000, seed)
+    boot_lo, boot_hi, effect_lo, effect_hi = _bootstrap_mean_and_effect_ci(d, level, 2000, seed)
     p = 2 * (1 - t_cdf(abs(t_stat), n - 1))
     if tint.lo is not None and tint.lo > 0:
         direction = "B higher"
@@ -265,7 +298,7 @@ def paired_compare(a: dict[str, list[float]], b: dict[str, list[float]],
     else:
         direction = "can't tell"
     return PairedResult(n, statistics.fmean(ma[c] for c in shared), statistics.fmean(mb[c] for c in shared),
-                        tint.estimate, sd, tint.lo, tint.hi, bint.lo, bint.hi, p, direction,
+                        tint.estimate, sd, tint.lo, tint.hi, boot_lo, boot_hi, p, direction,
                         effect_size=effect_size, effect_size_lo=effect_lo, effect_size_hi=effect_hi)
 
 

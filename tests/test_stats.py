@@ -233,3 +233,13 @@ def test_mcnemar_exact_large_discordant_counts_do_not_overflow():
 def test_required_cases_rejects_unplannable_ratio():
     with pytest.raises(ValueError, match="too large"):
         stats.required_cases(1e308, 1e-308)
+
+
+def test_fused_bootstrap_matches_separate_calls_bit_exactly():
+    # paired_compare fuses the mean and effect-size bootstraps over one
+    # resample stream; endpoints must equal the separate public calls.
+    for values in ([0.1, -0.2, 0.4, 0.3, -0.1, 0.2], [1.0, 0.0, 1.0, -1.0, 0.0]):
+        boot = stats.bootstrap_ci(values, seed=7)
+        eff = stats._bootstrap_effect_size_ci(values, 0.95, 2000, 7)
+        fused = stats._bootstrap_mean_and_effect_ci(values, 0.95, 2000, 7)
+        assert fused == (boot.lo, boot.hi, eff[0], eff[1])
