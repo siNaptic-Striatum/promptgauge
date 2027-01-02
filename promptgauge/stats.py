@@ -177,7 +177,7 @@ def paired_compare(a: dict[str, list[float]], b: dict[str, list[float]],
     if n == 1:
         return PairedResult(1, ma[shared[0]], mb[shared[0]], d[0], 0.0,
                             None, None, None, None, None, "can't tell")
-    if all(x in (0.0, 1.0) for x in d):
+    if all(ma[c] in (0.0, 1.0) and mb[c] in (0.0, 1.0) for c in shared):
         binary = paired_binary(a, b, level=level)
         sd = statistics.stdev(d)
         bint = bootstrap_ci(d, level, seed=seed)

@@ -78,9 +78,9 @@ def extract_choice(text: str, n_choices: int) -> str | None:
         # "Answer: B", "answer is (b)." -- the letter must end the reply or be followed by
         # punctuation, so "the answer is a good one" is not read as A.
         rf"(?i:answer)\s*(?:is|:)?\s*\(?((?i:{L}))(?:\)|(?=\s*$|[.:,\]]))",
-        rf"^\s*\(?({L})\)?(?:[.):]|$)",                         # "B", "B.", "(B) Paris"
+        rf"(?i:\bpick\b)(?:\s+\w+){{0,2}}?\s+(?:is\s+)?\(?({L})\)?\b",
+        rf"^\s*\(?({L})\)?(?:[.):\s]|$)",                       # "B", "B.", "(B) Paris"
         rf"\(({L})\)",                                          # "... (B) ..."
-        rf"(?i:\b(?:answer|choice|pick)\b)[^.!?]*\b({L})\b(?=\s*[.!?]*$)",
     ]
     for pat in patterns:
         m = re.search(pat, text.strip())

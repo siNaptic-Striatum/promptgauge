@@ -130,6 +130,17 @@ def test_409_is_not_retried(stub, monkeypatch):
     assert len(stub.requests) == 1
 
 
+def test_retry_wait_includes_random_jitter(stub, monkeypatch):
+    monkeypatch.setenv("OPENAI_API_KEY", KEY)
+    stub.replies += [(503, {"error": "busy"}), (200, OPENAI_OK)]
+    p = OpenAICompatibleProvider(model="m", base_url=stub.url)
+    waits = []
+    monkeypatch.setattr("promptgauge.providers.time.sleep", waits.append)
+    monkeypatch.setattr("promptgauge.providers.random.uniform", lambda lo, hi: 0.25)
+    assert p.complete("Q", CASE, 0).text == "Paris."
+    assert waits == [1.25]
+
+
 def test_error_message_is_redacted(stub, monkeypatch):
     """A server that echoes the key back in its error must not get it into our exception."""
     monkeypatch.setenv("ANTHROPIC_API_KEY", KEY)
