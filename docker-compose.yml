@@ -29,7 +29,8 @@ services:
   dashboard:
     <<: *common
     command: ["dashboard", "--db", "/data/promptgauge.db", "--host", "0.0.0.0", "--port", "8765"]
-    # Published on the host's loopback only. Set PG_DASHBOARD_TOKEN before exposing it further.
+    # Published on the host's loopback only, but binds 0.0.0.0 in-container, so
+    # PG_DASHBOARD_TOKEN is required (dashboard refuses non-local binds without one).
     ports: ["127.0.0.1:8765:8765"]
     environment:
       PG_DASHBOARD_TOKEN: ${PG_DASHBOARD_TOKEN:-}

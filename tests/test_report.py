@@ -11,14 +11,19 @@ def test_constant_difference_is_reported_without_overstating_significance():
         {f"c{i}": [float(i)] for i in range(20)},
         {f"c{i}": [float(i + 5)] for i in range(20)},
     )
-    comparison = AxisComparison("latency_ms", "observed", result, "can't tell")
+    comparison = AxisComparison("latency_ms", "observed", result, "A better")
 
     assert result.diff == 5
-    assert result.p_value is None and result.t_lo is None and result.t_hi is None
+    # Constant +5 on all 20 cases: exact sign test, no interval claimed.
+    assert result.p_value == 2 / 2**20 and result.direction == "B higher"
+    assert result.ci_lo is None and result.ci_hi is None and result.ci_method is None
     assert result.no_spread
-    assert "(no spread)" in comparison_table([comparison], "A", "B", 1)
+    assert "(no spread; sign test)" in comparison_table([comparison], "A", "B", 1)
     payload = to_dict([comparison], 1, 2)
     assert payload["axes"][0]["no_spread"] is True
+    assert payload["axes"][0]["ci"] == [None, None]
+    assert payload["axes"][0]["ci_method"] is None
+    assert "ci_t" not in payload["axes"][0]
     assert json.loads(json.dumps(payload))["axes"][0]["diff"] == 5
 
 
@@ -59,3 +64,13 @@ def test_report_planning_summary_meters_and_binary_note():
     assert "correctness" in run_summary(a)
     assert "not stated" in meters_table([("A", {})])
     assert "Only the 1 flipped cases" in binary_note(paired_binary(a["correctness"], b["correctness"]))
+
+
+def test_binary_axis_interval_is_labeled_newcombe_in_table_and_json():
+    a = {f"c{i}": [0.0] for i in range(10)}
+    b = {f"c{i}": [1.0] for i in range(10)}
+    comparison = AxisComparison("correctness", "observed", paired_compare(a, b), "B better")
+    assert "(newcombe)" in comparison_table([comparison], "A", "B", 1)
+    axis = to_dict([comparison], 1, 2)["axes"][0]
+    assert axis["ci_method"] == "newcombe"
+    assert axis["ci"][0] > 0 and "ci_t" not in axis

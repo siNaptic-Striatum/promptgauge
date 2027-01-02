@@ -36,7 +36,7 @@ def comparison_table(comps: list[AxisComparison], label_a: str, label_b: str, re
     adjusted = _holm_values(comps)
     lines = [f"A = {label_a}    B = {label_b}",
              f"{n} paired cases x {repeats} repeats (repeats averaged inside each case first)", ""]
-    head = (f"  {'axis':<18}{'A':>8}{'B':>9}{'B-A':>9}   {'95% CI':<21}"
+    head = (f"  {'axis':<18}{'A':>8}{'B':>9}{'B-A':>9}   {'95% CI':<31}"
             f"{'bootstrap':<21}{'p':>6}{'paired dz (95% CI)':>27}{'p (Holm)':>10}  verdict")
     for prov in (OBSERVED, PROXY, PROVIDER):
         block = [c for c in comps if c.provenance == prov]
@@ -45,8 +45,8 @@ def comparison_table(comps: list[AxisComparison], label_a: str, label_b: str, re
         lines += [HEADINGS[prov], head]
         for c in block:
             r = c.result
-            ci = (f"[{r.t_lo:7.3f}, {r.t_hi:7.3f}]" if r.t_lo is not None and r.t_hi is not None
-                  else "not estimable")
+            ci = (f"[{r.ci_lo:7.3f}, {r.ci_hi:7.3f}] ({r.ci_method})"
+                  if r.ci_lo is not None and r.ci_hi is not None else "not estimable")
             bootstrap = (f"[{r.boot_lo:7.3f}, {r.boot_hi:7.3f}]"
                          if r.boot_lo is not None and r.boot_hi is not None else "not estimable")
             p_value = f"{r.p_value:5.3f}" if r.p_value is not None else "  n/a"
@@ -54,10 +54,11 @@ def comparison_table(comps: list[AxisComparison], label_a: str, label_b: str, re
                          if r.effect_size_lo is not None and r.effect_size_hi is not None else "n/a")
             effect_size = (f"{r.effect_size:7.3f} {effect_ci}" if r.effect_size is not None else "n/a")
             p_holm = f"{adjusted[id(c)]:.3f}" if c.result.p_value is not None else "  n/a"
-            verdict = f"{c.verdict} (no spread)" if r.no_spread else c.verdict
+            verdict = f"{c.verdict} (no spread; sign test)" if r.no_spread and r.diff != 0 else \
+                f"{c.verdict} (no spread)" if r.no_spread else c.verdict
             lines.append(
                 f"  {c.axis:<18}{_fmt(r.mean_a)}{_fmt(r.mean_b)} {_fmt(r.diff)}   "
-                f"{ci:<21}   {bootstrap:<21}   {p_value}{effect_size:>27}{p_holm:>10}  {verdict}"
+                f"{ci:<31}   {bootstrap:<21}   {p_value}{effect_size:>27}{p_holm:>10}  {verdict}"
             )
         lines.append("")
     return "\n".join(lines)
@@ -70,7 +71,10 @@ def planning_notes(comps: list[AxisComparison], scores_a: dict, scores_b: dict, 
         return ""
     r = c.result
     out = [f"Planning ({axis}):"]
-    if r.no_spread:
+    if r.no_spread and r.diff != 0:
+        out.append(f"  Observed difference: {r.diff:+.3f} on every case (no spread), so no interval or "
+                   f"effect size is estimable; the p-value is the exact sign test on the case signs.")
+    elif r.no_spread:
         out.append(f"  Observed difference: {r.diff:+.3f}; no spread across paired case differences, "
                    "so uncertainty cannot be estimated from this sample.")
     elif r.n_cases < 2:
@@ -155,7 +159,8 @@ def to_dict(comps: list[AxisComparison], run_a: int, run_b: int, binary: PairedB
         "axes": [{
             "axis": c.axis, "provenance": c.provenance, "good_direction": AXES[c.axis].direction,
             "n_cases": c.result.n_cases, "mean_a": c.result.mean_a, "mean_b": c.result.mean_b,
-            "diff": c.result.diff, "sd_diff": c.result.sd_diff, "ci_t": [c.result.t_lo, c.result.t_hi],
+            "diff": c.result.diff, "sd_diff": c.result.sd_diff,
+            "ci": [c.result.ci_lo, c.result.ci_hi], "ci_method": c.result.ci_method,
             "ci_bootstrap": [c.result.boot_lo, c.result.boot_hi], "p_value": c.result.p_value,
             "p_value_holm": adjusted.get(id(c)), "effect_size": c.result.effect_size,
             "effect_size_ci": [c.result.effect_size_lo, c.result.effect_size_hi],

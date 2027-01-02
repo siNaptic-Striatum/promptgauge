@@ -6,8 +6,15 @@ Two ways to use it, both standard library only:
     pgauge report --db promptgauge.db --a 1 --b 2 --html report.html   # one static file
 
 The server opens the database READ-ONLY and never calls a model. It binds to
-127.0.0.1 unless told otherwise. Set PG_DASHBOARD_TOKEN to require
-`Authorization: Bearer <token>` (or ?token=...) on every request when you expose it.
+127.0.0.1 unless told otherwise, and a non-local bind refuses to start without
+PG_DASHBOARD_TOKEN (same rule as the MCP server's HTTP mode). With a token set,
+every request needs `Authorization: Bearer <token>`; browsers, which cannot set
+that header, POST the token once to the /login form and get an HttpOnly,
+SameSite=Strict session cookie (an HMAC of an expiry, never the token itself).
+Tokens in the query string (?token=...) are NOT accepted: URLs end up in
+history, logs and Referer headers. The transport is plain HTTP, so expose it
+only behind a TLS-terminating proxy (the cookie gains `Secure` when the proxy
+sends X-Forwarded-Proto: https) or on a trusted network.
 
 What each comparison page shows:
 * a verdict badge per axis: B better / A better / can't tell (grey) / neutral axis
@@ -20,14 +27,16 @@ What each comparison page shows:
 
 from __future__ import annotations
 
+import hashlib
 import hmac
 import html
 import json
 import os
 import sqlite3
 import sys
+import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
-from urllib.parse import parse_qs, urlparse
+from urllib.parse import parse_qs, urlencode, urlparse
 
 from . import db, report, runner
 from .scoring import AXES, METERS, OBSERVED, PROVIDER, PROXY
@@ -72,7 +81,7 @@ td.num{font-variant-numeric:tabular-nums;text-align:right;white-space:nowrap}
 svg.iv{display:block}
 .legend{display:flex;gap:14px;flex-wrap:wrap;font-size:13px;color:var(--mute);margin:6px 0 0}
 form.pick{display:flex;gap:10px;flex-wrap:wrap;align-items:end}
-select,button{font:inherit;padding:6px 8px;border-radius:6px;border:1px solid #c9c9c4;background:#fff}
+select,button,input{font:inherit;padding:6px 8px;border-radius:6px;border:1px solid #c9c9c4;background:#fff}
 button{background:#1d1f23;color:#fff;border-color:#1d1f23;cursor:pointer}
 a{color:#2f5f98}
 .mono{font-family:ui-monospace,SFMono-Regular,Menlo,monospace;font-size:13px}
@@ -251,15 +260,16 @@ def render_comparison(d: dict) -> str:
     rows = []
     for prov in (OBSERVED, PROXY, PROVIDER):
         for a in (x for x in axes if x["provenance"] == prov):
-            lo, hi = a["ci_t"]
+            lo, hi = a["ci"] if "ci" in a else a["ci_t"]  # ci_t: pre-rename payloads
             if lo is None or hi is None:
-                interval = '<div class="desc">not estimable (one paired case)</div>'
+                interval = '<div class="desc">not estimable</div>'
             else:
                 span = max(abs(lo), abs(hi), abs(a["diff"])) * 1.15 or 1.0
                 if all(abs(v) <= 1 for v in (a["mean_a"], a["mean_b"])):
                     span = max(span, 0.25)
+                method = f' ({E(a["ci_method"])})' if a.get("ci_method") else ""
                 interval = (f'{interval_svg(lo, hi, a["diff"], span, a["verdict"])}'
-                            f'<div class="desc mono">[{lo:.3f}, {hi:.3f}]</div>')
+                            f'<div class="desc mono">[{lo:.3f}, {hi:.3f}]{method}</div>')
             p_value = f'{a["p_value"]:.3f}' if a["p_value"] is not None else "n/a"
             need = (f'<div class="need">need ~{a["need_cases"]} cases to see a gap this size</div>'
                     if a["need_cases"] and a["axis"] != "correctness" else "")
@@ -315,38 +325,110 @@ def render_comparison(d: dict) -> str:
 
 # --- server ------------------------------------------------------------------
 
+# Mirrors mcp_server.LOCAL_HOSTS (importing it here would be circular: the MCP
+# server imports this module for comparison_data). Anything not listed --
+# 0.0.0.0, a LAN address, a hostname, "" -- counts as non-local and needs a token.
+LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
+
+_COOKIE_NAME = "pg_dashboard"
+_COOKIE_TTL_S = 12 * 3600
+
+
+def _safe_next(raw: str) -> str:
+    """Where to send the browser after login: only this app's own pages, and
+    never with a token= parameter carried over into the redirect URL."""
+    u = urlparse(raw or "/")
+    if u.scheme or u.netloc or u.path not in ("/", "/index.html", "/compare"):
+        return "/"
+    q = [(k, v) for k, vs in parse_qs(u.query).items() if k != "token" for v in vs]
+    return u.path + (f"?{urlencode(q)}" if q else "")
+
+
+def _login_page(next_url: str, error: str = "") -> str:
+    err = f'<p class="desc">{E(error)}</p>' if error else ""
+    return page("Sign in", '<div class="card"><form class="pick" action="/login" method="post">'
+                           f'<input type="hidden" name="next" value="{E(next_url)}">'
+                           '<label>Dashboard token<br>'
+                           '<input type="password" name="token" autocomplete="current-password" '
+                           'required autofocus></label>'
+                           '<button type="submit">Sign in</button></form>'
+                           f'{err}<p class="desc">The token is the server\'s PG_DASHBOARD_TOKEN. '
+                           "Signing in sets a session cookie; API clients can send "
+                           "<span class=\"mono\">Authorization: Bearer &lt;token&gt;</span> instead.</p></div>")
+
+
 def make_handler(db_path: str, token: str | None):
     class Handler(BaseHTTPRequestHandler):
         server_version = "promptgauge-dashboard"
 
-        def log_message(self, fmt, *args):  # path only: query strings may hold ?token=
+        def log_message(self, fmt, *args):  # path only: query strings are never logged
             sys.stderr.write(f"{self.command} {urlparse(self.path).path} {args[1] if len(args) > 1 else ''}\n")
 
-        def _send(self, code: int, body: str, ctype: str = "text/html; charset=utf-8"):
+        def _send(self, code: int, body: str, ctype: str = "text/html; charset=utf-8",
+                  headers: dict | None = None):
             data = body.encode("utf-8")
             self.send_response(code)
             self.send_header("Content-Type", ctype)
             self.send_header("Content-Length", str(len(data)))
             self.send_header("X-Content-Type-Options", "nosniff")
-            self.send_header("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; img-src data:")
+            self.send_header("Content-Security-Policy",
+                             "default-src 'none'; style-src 'unsafe-inline'; img-src data:; "
+                             "form-action 'self'; base-uri 'none'; frame-ancestors 'none'")
             self.send_header("Referrer-Policy", "no-referrer")
+            self.send_header("Cache-Control", "no-store")
+            for k, v in (headers or {}).items():
+                self.send_header(k, v)
             self.end_headers()
             self.wfile.write(data)
 
-        def _authorized(self, q) -> bool:
+        # -- auth: Bearer header, or the login cookie. Never the query string. --
+
+        def _cookie_value(self, expires: int) -> str:
+            assert token is not None  # only called when a token is configured
+            mac = hmac.new(token.encode(), f"promptgauge-dashboard-cookie-v1:{expires}".encode(),
+                           hashlib.sha256).hexdigest()
+            return f"{expires}.{mac}"
+
+        def _cookie_ok(self) -> bool:
+            for part in (self.headers.get("Cookie") or "").split(";"):
+                name, _, value = part.strip().partition("=")
+                if name != _COOKIE_NAME:
+                    continue
+                expires, _, _mac = value.partition(".")
+                try:
+                    exp = int(expires)
+                except ValueError:
+                    return False
+                now = int(time.time())
+                return now <= exp <= now + _COOKIE_TTL_S + 60 and hmac.compare_digest(
+                    value.encode(), self._cookie_value(exp).encode())
+            return False
+
+        def _authorized(self) -> bool:
             if not token:
                 return True
-            got = (self.headers.get("Authorization") or "").removeprefix("Bearer ").strip()
-            got = got or (q.get("token") or [""])[0]
-            return hmac.compare_digest(got.encode(), token.encode())
+            scheme, _, got = (self.headers.get("Authorization") or "").partition(" ")
+            if scheme.lower() == "bearer" and hmac.compare_digest(got.strip().encode(), token.encode()):
+                return True
+            return self._cookie_ok()
+
+        def _unauthorized(self, path: str, query: str):
+            headers = {"WWW-Authenticate": "Bearer"}
+            if path.startswith("/api/"):
+                return self._send(401, '{"error": "unauthorized"}', "application/json", headers)
+            return self._send(401, _login_page(_safe_next(path + (f"?{query}" if query else ""))), headers=headers)
 
         def do_GET(self):  # noqa: N802
             u = urlparse(self.path)
             q = parse_qs(u.query)
             if u.path == "/healthz":
                 return self._send(200, '{"ok": true}', "application/json")
-            if not self._authorized(q):
-                return self._send(401, page("Unauthorized", "<div class=card>Bearer token required.</div>"))
+            if u.path == "/login":
+                if not token or self._authorized():
+                    return self._send(303, "", headers={"Location": _safe_next((q.get("next") or ["/"])[0])})
+                return self._send(200, _login_page(_safe_next((q.get("next") or ["/"])[0])))
+            if not self._authorized():
+                return self._unauthorized(u.path, u.query)
             try:
                 conn = db.connect_readonly(db_path)
             except FileNotFoundError as e:
@@ -370,13 +452,53 @@ def make_handler(db_path: str, token: str | None):
             finally:
                 conn.close()
 
+        def do_POST(self):  # noqa: N802
+            # Read the body first, whatever happens next (see mcp_server.do_POST).
+            try:
+                n = int(self.headers.get("Content-Length") or 0)
+            except ValueError:
+                n = -1
+            if n < 0 or n > 8192:
+                self.close_connection = True
+                return self._send(413 if n > 0 else 400, page("Bad request", "<div class=card>Bad body.</div>"))
+            raw = self.rfile.read(n) if n else b""
+            if urlparse(self.path).path != "/login":
+                return self._send(404, page("Not found", "<div class=card>No such page.</div>"))
+            if not token:
+                return self._send(303, "", headers={"Location": "/"})
+            origin = self.headers.get("Origin")
+            if origin and urlparse(origin).netloc != (self.headers.get("Host") or ""):
+                return self._send(403, page("Forbidden", "<div class=card>Cross-site login refused.</div>"))
+            if (self.headers.get("Content-Type") or "").split(";")[0].strip() != "application/x-www-form-urlencoded":
+                return self._send(400, page("Bad request", "<div class=card>Expected a form post.</div>"))
+            form = parse_qs(raw.decode("utf-8", "replace"))
+            next_url = _safe_next((form.get("next") or ["/"])[0])
+            got = (form.get("token") or [""])[0]
+            if not hmac.compare_digest(got.encode(), token.encode()):
+                return self._send(401, _login_page(next_url, "That token was not accepted."))
+            expires = int(time.time()) + _COOKIE_TTL_S
+            cookie = (f"{_COOKIE_NAME}={self._cookie_value(expires)}; Path=/; HttpOnly; "
+                      f"SameSite=Strict; Max-Age={_COOKIE_TTL_S}")
+            if (self.headers.get("X-Forwarded-Proto") or "").split(",")[0].strip().lower() == "https":
+                cookie += "; Secure"
+            return self._send(303, "", headers={"Location": next_url, "Set-Cookie": cookie})
+
     return Handler
 
 
-def serve(db_path: str, host: str = "127.0.0.1", port: int = 8765) -> None:  # pragma: no cover - blocking
+def build_server(db_path: str, host: str = "127.0.0.1", port: int = 8765) -> ThreadingHTTPServer:
+    """Bind the dashboard server, refusing a non-local bind with no token --
+    the same fail-closed rule as mcp_server.build_http. A local bind without
+    PG_DASHBOARD_TOKEN stays open, as before: only this machine can reach it."""
     token = os.environ.get("PG_DASHBOARD_TOKEN") or None
-    if host not in ("127.0.0.1", "localhost", "::1") and not token:
-        print(f"warning: serving on {host} with no PG_DASHBOARD_TOKEN: anyone who can reach this port can read your runs")
-    httpd = ThreadingHTTPServer((host, port), make_handler(db_path, token))
+    if host not in LOCAL_HOSTS and not token:
+        raise SystemExit(f"refusing to serve the dashboard on {host} with no PG_DASHBOARD_TOKEN: "
+                         "anyone who can reach this port could read your runs. "
+                         "Set PG_DASHBOARD_TOKEN, or bind --host 127.0.0.1 for local-only use.")
+    return ThreadingHTTPServer((host, port), make_handler(db_path, token))
+
+
+def serve(db_path: str, host: str = "127.0.0.1", port: int = 8765) -> None:  # pragma: no cover - blocking
+    httpd = build_server(db_path, host, port)
     print(f"promptgauge dashboard on http://{host}:{port}  (database {db_path}, read-only)")
     httpd.serve_forever()
