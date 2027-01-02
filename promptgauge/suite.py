@@ -37,6 +37,7 @@ from __future__ import annotations
 import hashlib
 import json
 import math
+import re
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -122,6 +123,16 @@ def load_suite(path: str | Path) -> Suite:
                  token_budget=token_budget, source=data.get("source"))
 
 
+def _compile_regex(case_id: str, where: str, pattern, flags: int) -> None:
+    """Validate a suite regex at load time (flags mirror grading.py's use)."""
+    if not isinstance(pattern, str):
+        raise ValueError(f"case {case_id}: {where} regex must be a string, got {pattern!r}")
+    try:
+        re.compile(pattern, flags)
+    except re.error as e:
+        raise ValueError(f"case {case_id}: invalid regex {pattern!r} in {where}: {e}") from e
+
+
 def _case(c: dict) -> Case:
     if not isinstance(c, dict):
         raise ValueError("each suite case must be a mapping")
@@ -158,8 +169,14 @@ def _case(c: dict) -> Case:
         if (isinstance(weight, bool) or not isinstance(weight, (int, float))
                 or not math.isfinite(float(weight)) or weight <= 0):
             raise ValueError(f"case {case_id}: rubric weights must be positive numbers")
+        if "regex" in criterion:  # fail at load, not mid-run at grade time
+            _compile_regex(case_id, f"rubric criterion {cid!r}", criterion["regex"],
+                           re.IGNORECASE | re.MULTILINE)
     if not isinstance(checks, list) or any(not isinstance(item, dict) for item in checks):
         raise ValueError(f"case {case_id}: checks must be a list of mappings")
+    for check in checks:
+        if check.get("type") in ("regex", "not_regex"):
+            _compile_regex(case_id, f"{check['type']} check", check.get("value"), re.MULTILINE)
     reference = c.get("reference", "")
     if not isinstance(reference, str):
         raise ValueError(f"case {case_id}: reference must be a string")

@@ -78,10 +78,36 @@ def t_cdf(t: float, df: float) -> float:
     return 1 - tail if t > 0 else tail
 
 
+def _validate_level(level: float) -> None:
+    """A confidence level is a probability strictly between 0 and 1.
+
+    Rejecting anything else up front (instead of letting each formula fail
+    differently, or silently return a reversed/degenerate interval) keeps
+    every public entry point honest about what it computed."""
+    if not math.isfinite(level) or not 0.0 < level < 1.0:
+        raise ValueError(f"confidence level must be finite and satisfy 0 < level < 1, got {level!r}")
+
+
 @lru_cache(maxsize=None)
 def t_ppf(p: float, df: float) -> float:
-    """Inverse of t_cdf, found by bisection. t_ppf(0.975, 9) ~= 2.262."""
-    lo, hi = -1000.0, 1000.0
+    """Inverse of t_cdf, found by bisection. t_ppf(0.975, 9) ~= 2.262.
+
+    The bracket is expanded by doubling rather than capped: with df = 1 the
+    0.99995 quantile is about 6366, far outside any fixed +/-1000 window."""
+    if not math.isfinite(p) or not 0.0 < p < 1.0:
+        raise ValueError(f"p must be finite and satisfy 0 < p < 1, got {p!r}")
+    if not math.isfinite(df) or df <= 0:
+        raise ValueError(f"df must be finite and > 0, got {df!r}")
+    if p == 0.5:
+        return 0.0
+    lo, hi = (0.0, 1.0) if p > 0.5 else (-1.0, 0.0)
+    # Double the outer end until it brackets p (t_cdf saturates to 0/1 in
+    # floating point, so this terminates even for p extremely close to 0/1).
+    while (t_cdf(hi, df) < p) if p > 0.5 else (t_cdf(lo, df) > p):
+        if p > 0.5:
+            hi *= 2
+        else:
+            lo *= 2
     for _ in range(200):
         mid = (lo + hi) / 2
         if t_cdf(mid, df) < p:
@@ -106,6 +132,7 @@ class Interval:
 
 def mean_ci_t(values: list[float], level: float = 0.95) -> Interval:
     """Classic t interval for a mean: mean +/- t * sd / sqrt(n)."""
+    _validate_level(level)
     n = len(values)
     m = statistics.fmean(values)
     if n == 1:
@@ -118,6 +145,9 @@ def mean_ci_t(values: list[float], level: float = 0.95) -> Interval:
 def wilson_ci(successes: float, n: int, level: float = 0.95) -> Interval:
     """Wilson score interval for a pass rate. Stays inside [0, 1] and behaves
     well for small n or rates near 0% / 100%, unlike mean +/- 1.96*se."""
+    _validate_level(level)
+    if not math.isfinite(successes) or not math.isfinite(n) or n < 0 or not 0 <= successes <= n:
+        raise ValueError(f"wilson_ci requires 0 <= successes <= n, got successes={successes!r}, n={n!r}")
     if n == 0:
         return Interval(0.0, 0.0, 1.0, 0, "wilson")
     z = _N.inv_cdf(1 - (1 - level) / 2)
@@ -131,6 +161,7 @@ def wilson_ci(successes: float, n: int, level: float = 0.95) -> Interval:
 def bootstrap_ci(values: list[float], level: float = 0.95, n_boot: int = 2000, seed: int = 0) -> Interval:
     """Percentile bootstrap for the mean: resample the values with replacement many
     times and read off the middle 95% of the resampled means."""
+    _validate_level(level)
     n = len(values)
     m = statistics.fmean(values)
     if n == 1:
@@ -152,16 +183,44 @@ class PairedResult:
     mean_b: float
     diff: float          # mean of (B - A) over cases
     sd_diff: float
-    t_lo: float | None
-    t_hi: float | None
+    # The headline interval for diff. Its method depends on the data: a
+    # paired t interval for numeric scores, a Newcombe interval for binary
+    # pass/fail scores, or None when no interval is estimable (e.g. a
+    # constant nonzero difference, where only a sign-test p-value is).
+    # ci_method names which one ci_lo/ci_hi actually are.
+    ci_lo: float | None
+    ci_hi: float | None
     boot_lo: float | None
     boot_hi: float | None
-    p_value: float | None  # two-sided paired t-test; None when fewer than 2 cases
+    # Two-sided p-value: paired t-test (numeric), exact McNemar (binary), or
+    # exact sign test (constant nonzero differences); None when fewer than
+    # 2 cases or the spread underflows to zero without a constant gap.
+    p_value: float | None
     direction: str       # "B higher", "A higher", or "can't tell"
     no_spread: bool = False
     effect_size: float | None = None
     effect_size_lo: float | None = None
     effect_size_hi: float | None = None
+    ci_method: str | None = None  # "t", "newcombe", or None (no interval)
+
+    # Deprecated aliases: these bounds were once stored as t_lo/t_hi even
+    # when they held a Newcombe interval. Read/write access is kept so old
+    # callers keep working, but new code should use ci_lo/ci_hi/ci_method.
+    @property
+    def t_lo(self) -> float | None:
+        return self.ci_lo
+
+    @t_lo.setter
+    def t_lo(self, value: float | None) -> None:
+        self.ci_lo = value
+
+    @property
+    def t_hi(self) -> float | None:
+        return self.ci_hi
+
+    @t_hi.setter
+    def t_hi(self, value: float | None) -> None:
+        self.ci_hi = value
 
 
 def _difference_spread_is_negligible(differences: list[float], scale: float) -> bool:
@@ -195,8 +254,20 @@ def per_case_means(scores: dict[str, list[float]]) -> dict[str, float]:
     return {cid: statistics.fmean(vals) for cid, vals in scores.items() if vals}
 
 
+def _validate_scores(name: str, scores: dict[str, list[float]]) -> None:
+    """Reject NaN/inf scores up front with a clear error, instead of letting
+    them poison means/intervals or crash deep inside statistics."""
+    for cid, vals in scores.items():
+        for value in vals:
+            if not math.isfinite(value):
+                raise ValueError(f"non-finite score in {name}[{cid!r}]: {value!r}")
+
+
 def paired_compare(a: dict[str, list[float]], b: dict[str, list[float]],
                    level: float = 0.95, seed: int = 0) -> PairedResult:
+    _validate_level(level)
+    _validate_scores("a", a)
+    _validate_scores("b", b)
     ma, mb = per_case_means(a), per_case_means(b)
     shared = sorted(set(ma) & set(mb))  # only cases both prompts answered
     if not shared:
@@ -220,15 +291,27 @@ def paired_compare(a: dict[str, list[float]], b: dict[str, list[float]],
         return PairedResult(n, binary.p_a, binary.p_b, binary.diff, sd,
                             binary.lo, binary.hi, bint.lo, bint.hi,
                             binary.p_value, binary.direction,
-                            effect_size=effect_size, effect_size_lo=effect_lo, effect_size_hi=effect_hi)
+                            effect_size=effect_size, effect_size_lo=effect_lo, effect_size_hi=effect_hi,
+                            ci_method="newcombe")
     gap_scale = max(abs(value) for value in d)
     no_spread = _difference_spread_is_negligible(d, gap_scale)
     if no_spread:
         diff = statistics.fmean(d)
+        if diff == 0:
+            p_value, direction = 1.0, "can't tell"
+        else:
+            # Every case moved the same way by (essentially) the same amount.
+            # The t interval / dz are undefined (zero spread would claim zero
+            # uncertainty), but the signs alone are exact evidence: under no
+            # effect each case is a fair coin, so the two-sided sign-test
+            # p-value is 2 / 2**n (e.g. +0.2 on all 10 cases -> p = 2/1024).
+            # No magnitude interval is claimed: ci/boot/effect stay None.
+            p_value = mcnemar_exact(sum(1 for v in d if v < 0), sum(1 for v in d if v > 0))
+            direction = ("B higher" if diff > 0 else "A higher") if p_value <= 1 - level else "can't tell"
         return PairedResult(n, statistics.fmean(ma[c] for c in shared),
                             statistics.fmean(mb[c] for c in shared), diff, 0.0,
-                            None, None, None, None, 1.0 if diff == 0 else None,
-                            "can't tell", True)
+                            None, None, None, None, p_value,
+                            direction, True)
     sd = statistics.stdev(d)
     if not math.isfinite(sd) or sd <= 0:
         diff = statistics.fmean(d)
@@ -249,7 +332,8 @@ def paired_compare(a: dict[str, list[float]], b: dict[str, list[float]],
         direction = "can't tell"
     return PairedResult(n, statistics.fmean(ma[c] for c in shared), statistics.fmean(mb[c] for c in shared),
                         tint.estimate, sd, tint.lo, tint.hi, bint.lo, bint.hi, p, direction,
-                        effect_size=effect_size, effect_size_lo=effect_lo, effect_size_hi=effect_hi)
+                        effect_size=effect_size, effect_size_lo=effect_lo, effect_size_hi=effect_hi,
+                        ci_method="t")
 
 
 def holm_adjust(p_values: list[float]) -> list[float]:
@@ -281,6 +365,7 @@ def required_cases(sd_diff: float, delta: float, level: float = 0.95, power: flo
     Normal-approximation formula  n = ((z_(1-alpha/2) + z_power) * sd / delta)^2,
     then nudged up until the t-based version also holds (matters for small n).
     """
+    _validate_level(level)
     if delta <= 0:
         raise ValueError("delta must be > 0")
     if sd_diff <= 0:
@@ -298,6 +383,7 @@ def required_cases(sd_diff: float, delta: float, level: float = 0.95, power: flo
 
 def min_detectable_effect(sd_diff: float, n: int, level: float = 0.95, power: float = 0.80) -> float:
     """The smallest true difference this many cases would reliably detect."""
+    _validate_level(level)
     if n < 2:
         return float("inf")
     ta = t_ppf(1 - (1 - level) / 2, n - 1)
@@ -357,22 +443,41 @@ class PairedBinary:
     direction: str       # "B higher", "A higher", or "can't tell"
 
 
-def _binom_cdf(k: int, n: int, p: float = 0.5) -> float:
-    return sum(math.comb(n, i) * p ** i * (1 - p) ** (n - i) for i in range(k + 1))
+def _binom_cdf_half(k: int, n: int) -> float:
+    """P(X <= k) for X ~ Bin(n, 1/2), without overflowing for large n.
+
+    Small n: exact integer arithmetic (sum of binomial coefficients over
+    2**n; Python's int/int division rounds correctly at any size).
+    Large n: the identity P(X <= k) = I_{1/2}(n - k, k + 1) with the
+    regularized incomplete beta above (Numerical Recipes betacf), which
+    stays in [0, 1] where converting comb(1030, 515) to float overflows."""
+    if k < 0:
+        return 0.0
+    if k >= n:
+        return 1.0
+    if n <= 1000:
+        return sum(math.comb(n, i) for i in range(k + 1)) / 2 ** n
+    return _betainc(n - k, k + 1, 0.5)
 
 
 def mcnemar_exact(a_only: int, b_only: int) -> float:
-    """Two-sided exact McNemar p-value: 2 * P(X <= min(b, c)), X ~ Bin(b + c, 1/2), capped at 1."""
+    """Two-sided exact McNemar p-value: 2 * P(X <= min(b, c)), X ~ Bin(b + c, 1/2), capped at 1.
+
+    Also the exact two-sided sign-test p-value for (negative, positive)
+    counts, which is how paired_compare uses it for constant differences."""
+    if a_only < 0 or b_only < 0:
+        raise ValueError(f"discordant counts must be >= 0, got a_only={a_only!r}, b_only={b_only!r}")
     m = a_only + b_only
     if m == 0:
         return 1.0
-    return min(1.0, 2 * _binom_cdf(min(a_only, b_only), m))
+    return min(1.0, 2 * _binom_cdf_half(min(a_only, b_only), m))
 
 
 def newcombe_paired(both: int, a_only: int, b_only: int, neither: int,
                     level: float = 0.95) -> tuple[float, float]:
     """95% interval for p_B - p_A from paired pass/fail data (Newcombe 1998, method 10:
     Wilson score limits for each proportion, combined with a continuity-corrected phi)."""
+    _validate_level(level)
     n = both + a_only + b_only + neither
     if n == 0:
         raise ValueError("no cases")
@@ -400,6 +505,9 @@ def paired_binary(a: dict[str, list[float]], b: dict[str, list[float]], threshol
                   level: float = 0.95) -> PairedBinary:
     """Reduce each case to pass/fail (mean over repeats >= threshold, i.e. majority of
     repeats right), pair A with B by case, then McNemar + Newcombe."""
+    _validate_level(level)
+    _validate_scores("a", a)
+    _validate_scores("b", b)
     ma, mb = per_case_means(a), per_case_means(b)
     keys = sorted(set(ma) & set(mb))
     if not keys:

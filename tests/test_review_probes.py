@@ -101,11 +101,13 @@ def test_confidence_review_probes(text, expected):
      -1.0, 0.25, "A higher", False),
     ({f"c{i}": [0.0] for i in range(10)}, {f"c{i}": [1.0] for i in range(10)},
      1.0, 2 / 2**10, "B higher", False),
+    # Constant nonzero gaps: exact sign test (2/2**n), direction only when
+    # that p-value clears the level (20/20 yes, 3/3 no).
     ({f"c{i}": [float(i)] for i in range(20)}, {f"c{i}": [float(i + 5)] for i in range(20)},
-     5.0, None, "can't tell", True),
+     5.0, 2 / 2**20, "B higher", True),
     ({"c1": [2.0], "c2": [3.0], "c3": [4.000001]},
      {"c1": [1.0], "c2": [2.0], "c3": [3.0]},
-     -1.0, None, "can't tell", True),
+     -1.0, 0.25, "can't tell", True),
     ({"c1": [0.0], "c2": [1.0]}, {"c1": [0.0], "c2": [1.0]},
      0.0, 1.0, "can't tell", True),
     ({"c1": [12.0], "c2": [37.0]}, {"c1": [12.0], "c2": [37.0]},
@@ -124,7 +126,7 @@ def test_statistics_review_probes(a, b, expected_diff, expected_p, expected_dire
     assert result.direction == expected_direction
     assert result.no_spread is no_spread
     if no_spread:
-        assert result.t_lo is result.t_hi is result.boot_lo is result.boot_hi is None
+        assert result.ci_lo is result.ci_hi is result.boot_lo is result.boot_hi is None
 
 
 @pytest.mark.parametrize(("values", "expected_lo", "expected_hi"), [
@@ -150,11 +152,11 @@ def test_paired_compare_swap_symmetry(pairs):
     forward = stats.paired_compare(a, b)
     reverse = stats.paired_compare(b, a)
     assert reverse.diff == pytest.approx(-forward.diff, abs=1e-9)
-    if forward.t_lo is None:
-        assert reverse.t_lo is reverse.t_hi is None
+    if forward.ci_lo is None:
+        assert reverse.ci_lo is reverse.ci_hi is None
     else:
-        assert reverse.t_lo == pytest.approx(-forward.t_hi, abs=1e-8)
-        assert reverse.t_hi == pytest.approx(-forward.t_lo, abs=1e-8)
+        assert reverse.ci_lo == pytest.approx(-forward.ci_hi, abs=1e-8)
+        assert reverse.ci_hi == pytest.approx(-forward.ci_lo, abs=1e-8)
 
 
 @settings(max_examples=60, deadline=None)

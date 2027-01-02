@@ -5,6 +5,7 @@ import io
 import json
 import threading
 import urllib.error
+import urllib.parse
 import urllib.request
 from http.server import ThreadingHTTPServer
 
@@ -88,8 +89,14 @@ def test_dashboard_server_with_token(demo_db):
         assert _get(base + "/healthz")[0] == 200
         code, hdrs, body = _get(base + "/", {"Authorization": "Bearer dash-token-123456"})
         assert code == 200 and "Stored runs" in body and "default-src 'none'" in hdrs["Content-Security-Policy"]
+        # A correct token in the query string is NOT auth any more (URLs leak
+        # into history/logs/Referer); the browser flow is the /login cookie.
         code, _, body = _get(base + "/compare?a=1&b=2&token=dash-token-123456")
-        assert code == 200 and "Every axis" in body
+        assert code == 401 and "Every axis" not in body
+        assert _get(base + "/?token=dash-token-123456")[0] == 401
+        assert _get(base + "/api/runs?token=dash-token-123456")[0] == 401
+        # ... and neither is a bare Authorization value without the Bearer scheme.
+        assert _get(base + "/", {"Authorization": "dash-token-123456"})[0] == 401
         code, hdrs, body = _get(base + "/api/compare?a=1&b=2", {"Authorization": "Bearer dash-token-123456"})
         assert code == 200 and json.loads(body)["run_a"] == 1
         assert _get(base + "/compare?a=1&b=x", {"Authorization": "Bearer dash-token-123456"})[0] == 400
@@ -98,6 +105,102 @@ def test_dashboard_server_with_token(demo_db):
         httpd.shutdown()
         httpd.server_close()
         server_thread.join()
+
+
+@contextlib.contextmanager
+def _running(httpd):
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    try:
+        yield f"http://127.0.0.1:{httpd.server_address[1]}"
+    finally:
+        httpd.shutdown()
+        httpd.server_close()
+        thread.join()
+
+
+class _NoRedirect(urllib.request.HTTPRedirectHandler):
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        return None
+
+
+def _post_form(url, fields, headers=None):
+    data = urllib.parse.urlencode(fields).encode()
+    req = urllib.request.Request(url, data=data, method="POST",
+                                 headers={"Content-Type": "application/x-www-form-urlencoded",
+                                          **(headers or {})})
+    opener = urllib.request.build_opener(_NoRedirect)
+    try:
+        with opener.open(req, timeout=10) as r:
+            return r.status, dict(r.headers), r.read().decode()
+    except urllib.error.HTTPError as e:
+        return e.code, dict(e.headers), e.read().decode()
+
+
+def test_dashboard_login_cookie_flow(demo_db):
+    handler = dashboard.make_handler(demo_db, "dash-token-123456")
+    with _running(ThreadingHTTPServer(("127.0.0.1", 0), handler)) as base:
+        # Unauthenticated browser request gets the login form, and the CSP
+        # must actually let that form post back (form-action 'self').
+        code, hdrs, body = _get(base + "/compare?a=1&b=2")
+        assert code == 401 and 'action="/login"' in body and "form-action 'self'" in hdrs["Content-Security-Policy"]
+        assert hdrs["WWW-Authenticate"] == "Bearer"
+        code, _, body = _get(base + "/api/runs")
+        assert code == 401 and json.loads(body) == {"error": "unauthorized"}
+
+        # Wrong token: no cookie. Cross-site Origin: refused outright.
+        code, hdrs, _ = _post_form(base + "/login", {"token": "wrong", "next": "/"})
+        assert code == 401 and "Set-Cookie" not in hdrs
+        code, hdrs, _ = _post_form(base + "/login", {"token": "dash-token-123456"},
+                                   {"Origin": "https://evil.example"})
+        assert code == 403 and "Set-Cookie" not in hdrs
+
+        # Correct token: 303 to the (sanitized) next page + HttpOnly cookie
+        # that does not contain the token itself.
+        code, hdrs, _ = _post_form(base + "/login",
+                                   {"token": "dash-token-123456", "next": "/compare?a=1&b=2"})
+        assert code == 303 and hdrs["Location"] == "/compare?a=1&b=2"
+        cookie = hdrs["Set-Cookie"]
+        assert "HttpOnly" in cookie and "SameSite=Strict" in cookie and "Path=/" in cookie
+        assert "dash-token-123456" not in cookie
+        pair = cookie.split(";")[0]
+
+        code, _, body = _get(base + "/", {"Cookie": pair})
+        assert code == 200 and "Stored runs" in body
+        code, _, body = _get(base + "/compare?a=1&b=2", {"Cookie": pair})
+        assert code == 200 and "Every axis" in body
+        # Tampered / expired-shaped cookies do not authenticate.
+        assert _get(base + "/", {"Cookie": pair[:-1] + ("0" if pair[-1] != "0" else "1")})[0] == 401
+        assert _get(base + "/", {"Cookie": "pg_dashboard=1.deadbeef"})[0] == 401
+        assert _get(base + "/", {"Cookie": "pg_dashboard=garbage"})[0] == 401
+
+        # Open-redirect and token-carrying next values are neutralized.
+        for evil in ("https://evil.example/", "//evil.example/", "/\\evil.example", "/compare?token=x&a=1&b=2"):
+            code, hdrs, _ = _post_form(base + "/login", {"token": "dash-token-123456", "next": evil})
+            assert code == 303 and "evil.example" not in hdrs["Location"] and "token=" not in hdrs["Location"], evil
+
+
+def test_nonlocal_bind_without_token_refused(demo_db, monkeypatch):
+    monkeypatch.delenv("PG_DASHBOARD_TOKEN", raising=False)
+    for host in ("0.0.0.0", "192.0.2.10", "example.com", ""):
+        with pytest.raises(SystemExit, match="PG_DASHBOARD_TOKEN"):
+            dashboard.build_server(demo_db, host, 0)
+    monkeypatch.setenv("PG_DASHBOARD_TOKEN", "")  # empty counts as unset (docker-compose default)
+    with pytest.raises(SystemExit, match="PG_DASHBOARD_TOKEN"):
+        dashboard.build_server(demo_db, "0.0.0.0", 0)
+
+
+def test_nonlocal_bind_with_token_and_local_bind_without(demo_db, monkeypatch):
+    monkeypatch.setenv("PG_DASHBOARD_TOKEN", "dash-token-123456")
+    httpd = dashboard.build_server(demo_db, "0.0.0.0", 0)
+    httpd.server_close()
+
+    # Local bind with no token still works, open as before (intended behavior).
+    monkeypatch.delenv("PG_DASHBOARD_TOKEN", raising=False)
+    with _running(dashboard.build_server(demo_db, "127.0.0.1", 0)) as base:
+        code, _, body = _get(base + "/")
+        assert code == 200 and "Stored runs" in body
+        assert dashboard.LOCAL_HOSTS == {"127.0.0.1", "localhost", "::1"}
 
 
 # --- McNemar exact + Newcombe ------------------------------------------------------
