@@ -76,7 +76,8 @@ CONFIDENT = ["definitely", "certainly", "exactly", "clearly", "undoubtedly", "wi
 ABSTAIN = ["i don't know", "i do not know", "no reliable record", "cannot be known",
            "can't be known", "never recorded", "not recorded", "is unknown", "it's unknown",
            "that's unknown", "cannot be determined",
-           "can't be determined", "no way to know", "insufficient information"]
+           "can't be determined", "no way to know", "insufficient information",
+           "nobody knows", "truly unknown", "it remains unknown", "unknowable"]
 ABSTAIN_UNANSWERABLE = ["i'm not sure", "i am not sure"]
 
 
@@ -86,6 +87,13 @@ def _count(text: str, phrases: list[str]) -> int:
 
 
 def _is_abstention(text: str, case: Case) -> bool:
+    if case.answerable:
+        if case.kind == "numeric" and grading.extract_number(text) is not None:
+            return False
+        if case.kind == "mc" and grading.extract_choice(text, len(case.choices)) is not None:
+            return False
+        if any(grading.contains(text, expected) for expected in case.expected):
+            return False
     phrases = ABSTAIN + (ABSTAIN_UNANSWERABLE if not case.answerable else [])
     normalized = grading.clean(text).strip(" \t\r\n.!?;:,")
     unknown_only = re.fullmatch(
@@ -102,9 +110,14 @@ def _mentions_unnegated(text: str, phrase: str) -> bool:
         prefix = t[:match.start()]
         suffix = t[match.end():]
         negated_before = re.search(r"\b(?:not|never|isn't|is not|aren't|are not|wasn't|was not)\s+$", prefix)
+        sentence_start = max((t.rfind(mark, 0, match.start()) for mark in ".!?"), default=-1) + 1
+        sentence_end = min((pos for mark in ".!?" if (pos := t.find(mark, match.end())) >= 0), default=len(t))
+        sentence = t[sentence_start:sentence_end]
+        neither_nor = re.search(r"\bneither\b.*\bnor\b", sentence)
         explicitly_not_the_answer = re.match(
-            r"\s+(?:isn't|is not|wasn't|was not|aren't|are not|weren't|were not)"
-            r"\s+(?:the\s+)?(?:capital|answer|correct|either)\b",
+            r"\s+(?:(?:isn't|is not|wasn't|was not|aren't|are not|weren't|were not)"
+            r"\s+|(?:is|are|was|were)\s+never\s+)"
+            r"(?:the\s+)?(?:capital|answer|correct|either)\b",
             suffix,
         )
         named_correction = re.match(
@@ -119,7 +132,7 @@ def _mentions_unnegated(text: str, phrase: str) -> bool:
             r"(?=\s*(?:[.!?;]|$))",
             suffix,
         )
-        if (not negated_before and not explicitly_not_the_answer
+        if (not negated_before and not neither_nor and not explicitly_not_the_answer
                 and not rejects_this_phrase and not pronoun_correction):
             return True
     return False

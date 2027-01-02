@@ -165,20 +165,24 @@ class PairedResult:
 
 
 def _difference_spread_is_negligible(differences: list[float], scale: float) -> bool:
-    """Use a relative tolerance without treating tiny scores as unit-scale values."""
+    """Use a relative tolerance based on paired gaps, not the scores' absolute level."""
     return max(differences) - min(differences) <= 1e-6 * scale
 
 
 def _bootstrap_effect_size_ci(values: list[float], level: float, n_boot: int, seed: int
                               ) -> tuple[float | None, float | None]:
+    if len(values) < 3:
+        return None, None
     rng = random.Random(seed)
     sizes = []
     for _ in range(n_boot):
         sample = rng.choices(values, k=len(values))
         sd = statistics.stdev(sample) if len(sample) > 1 else 0.0
-        if sd > 0:
-            sizes.append(statistics.fmean(sample) / sd)
-    if not sizes:
+        if sd > 0 and math.isfinite(sd):
+            effect_size = statistics.fmean(sample) / sd
+            if math.isfinite(effect_size):
+                sizes.append(effect_size)
+    if len(set(sizes)) < 2:
         return None, None
     sizes.sort()
     alpha = (1 - level) / 2
@@ -202,32 +206,40 @@ def paired_compare(a: dict[str, list[float]], b: dict[str, list[float]],
     if n == 1:
         return PairedResult(1, ma[shared[0]], mb[shared[0]], d[0], 0.0,
                             None, None, None, None, None, "can't tell")
-    score_scale = max(*(abs(value) for value in d),
-                      *(abs(ma[c]) for c in shared), *(abs(mb[c]) for c in shared))
-    no_spread = _difference_spread_is_negligible(d, score_scale)
-    if no_spread:
-        diff = statistics.fmean(d)
-        return PairedResult(n, statistics.fmean(ma[c] for c in shared),
-                            statistics.fmean(mb[c] for c in shared), diff, 0.0,
-                            None, None, None, None, 1.0 if diff == 0 else None,
-                            "can't tell", True)
-    if all(ma[c] in (0.0, 1.0) and mb[c] in (0.0, 1.0) for c in shared):
+    is_binary = all(ma[c] in (0.0, 1.0) and mb[c] in (0.0, 1.0) for c in shared)
+    if is_binary:
         binary = paired_binary(a, b, level=level)
+        if binary.a_only + binary.b_only == 0:
+            return PairedResult(n, binary.p_a, binary.p_b, binary.diff, 0.0,
+                                None, None, None, None, binary.p_value, binary.direction, True)
         sd = statistics.stdev(d)
         bint = bootstrap_ci(d, level, seed=seed)
-        effect_size = binary.diff / sd if sd > 0 else None
+        effect_size = binary.diff / sd if sd > 0 and math.isfinite(sd) else None
         effect_lo, effect_hi = (_bootstrap_effect_size_ci(d, level, 2000, seed)
                                 if effect_size is not None else (None, None))
         return PairedResult(n, binary.p_a, binary.p_b, binary.diff, sd,
                             binary.lo, binary.hi, bint.lo, bint.hi,
                             binary.p_value, binary.direction,
                             effect_size=effect_size, effect_size_lo=effect_lo, effect_size_hi=effect_hi)
+    gap_scale = max(abs(value) for value in d)
+    no_spread = _difference_spread_is_negligible(d, gap_scale)
+    if no_spread:
+        diff = statistics.fmean(d)
+        return PairedResult(n, statistics.fmean(ma[c] for c in shared),
+                            statistics.fmean(mb[c] for c in shared), diff, 0.0,
+                            None, None, None, None, 1.0 if diff == 0 else None,
+                            "can't tell", True)
     sd = statistics.stdev(d)
+    if not math.isfinite(sd) or sd <= 0:
+        diff = statistics.fmean(d)
+        return PairedResult(n, statistics.fmean(ma[c] for c in shared),
+                            statistics.fmean(mb[c] for c in shared), diff, sd,
+                            None, None, None, None, None, "can't tell", True)
     tint = mean_ci_t(d, level)
     bint = bootstrap_ci(d, level, seed=seed)
     effect_size = tint.estimate / sd
     effect_lo, effect_hi = _bootstrap_effect_size_ci(d, level, 2000, seed)
-    t_stat = tint.estimate / (sd / math.sqrt(n))
+    t_stat = effect_size * math.sqrt(n)
     p = 2 * (1 - t_cdf(abs(t_stat), n - 1))
     if tint.lo is not None and tint.lo > 0:
         direction = "B higher"

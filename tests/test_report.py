@@ -40,6 +40,7 @@ def test_comparison_reports_paired_effect_and_holm_adjustment():
     assert any(item["p_value_holm"] > item["p_value"] for item in axes)
     table = comparison_table(comps, "A", "B", 1)
     assert "paired dz (95% CI)" in table and "p (Holm)" in table
+    assert "95% CI" in table and "95% CI (t)" not in table
 
 
 def test_report_empty_and_nonestimable_sections():
