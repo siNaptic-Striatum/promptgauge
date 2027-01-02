@@ -184,14 +184,15 @@ def paired_compare(a: dict[str, list[float]], b: dict[str, list[float]],
         return PairedResult(n, binary.p_a, binary.p_b, binary.diff, sd,
                             binary.lo, binary.hi, bint.lo, bint.hi,
                             binary.p_value, binary.direction)
+    if all(math.isclose(value, d[0], rel_tol=1e-12, abs_tol=1e-15) for value in d):
+        return PairedResult(n, statistics.fmean(ma[c] for c in shared),
+                            statistics.fmean(mb[c] for c in shared), statistics.fmean(d), 0.0,
+                            None, None, None, None, None, "can't tell")
+    sd = statistics.stdev(d)
     tint = mean_ci_t(d, level)
     bint = bootstrap_ci(d, level, seed=seed)
-    sd = statistics.stdev(d) if n > 1 else 0.0
-    if n > 1 and sd > 0:
-        t_stat = tint.estimate / (sd / math.sqrt(n))
-        p = 2 * (1 - t_cdf(abs(t_stat), n - 1))
-    else:
-        p = 1.0 if tint.estimate == 0 else 0.0
+    t_stat = tint.estimate / (sd / math.sqrt(n))
+    p = 2 * (1 - t_cdf(abs(t_stat), n - 1))
     if tint.lo is not None and tint.lo > 0:
         direction = "B higher"
     elif tint.hi is not None and tint.hi < 0:
