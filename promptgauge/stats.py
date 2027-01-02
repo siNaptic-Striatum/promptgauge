@@ -215,6 +215,8 @@ def paired_compare(a: dict[str, list[float]], b: dict[str, list[float]],
         sd = statistics.stdev(d)
         bint = bootstrap_ci(d, level, seed=seed)
         effect_size = binary.diff / sd if sd > 0 and math.isfinite(sd) else None
+        if effect_size is not None and not math.isfinite(effect_size):
+            effect_size = None
         effect_lo, effect_hi = (_bootstrap_effect_size_ci(d, level, 2000, seed)
                                 if effect_size is not None else (None, None))
         return PairedResult(n, binary.p_a, binary.p_b, binary.diff, sd,
@@ -238,8 +240,14 @@ def paired_compare(a: dict[str, list[float]], b: dict[str, list[float]],
     tint = mean_ci_t(d, level)
     bint = bootstrap_ci(d, level, seed=seed)
     effect_size = tint.estimate / sd
-    effect_lo, effect_hi = _bootstrap_effect_size_ci(d, level, 2000, seed)
     t_stat = effect_size * math.sqrt(n)
+    if not math.isfinite(effect_size) or not math.isfinite(t_stat):
+        # sd is tiny/subnormal relative to the estimate, so the standardized
+        # effect overflowed; the spread is not estimable at float precision.
+        return PairedResult(n, statistics.fmean(ma[c] for c in shared),
+                            statistics.fmean(mb[c] for c in shared), tint.estimate, sd,
+                            None, None, None, None, None, "can't tell", True)
+    effect_lo, effect_hi = _bootstrap_effect_size_ci(d, level, 2000, seed)
     p = 2 * (1 - t_cdf(abs(t_stat), n - 1))
     if tint.lo is not None and tint.lo > 0:
         direction = "B higher"
