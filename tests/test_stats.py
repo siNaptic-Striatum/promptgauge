@@ -323,3 +323,69 @@ def test_numeric_interval_is_labeled_t():
     r = stats.paired_compare(a, b)
     assert r.ci_method == "t"
     assert r.ci_lo is not None and r.ci_hi is not None
+
+
+def test_mcnemar_exact_large_discordant_counts_do_not_overflow():
+    # The direct math.comb sum overflowed float conversion around 1000+
+    # discordant pairs; the incomplete-beta form must stay finite and sane.
+    p = stats.mcnemar_exact(900, 1100)
+    assert 0.0 < p < 0.001
+    assert stats.mcnemar_exact(5000, 5200) == pytest.approx(0.0488, abs=0.001)
+    # Symmetry and agreement with the small-n exact values.
+    assert stats.mcnemar_exact(1100, 900) == pytest.approx(p)
+    assert stats.mcnemar_exact(0, 3) == pytest.approx(0.25)
+    assert stats.mcnemar_exact(2, 8) == pytest.approx(0.109375)
+
+
+def test_required_cases_rejects_unplannable_ratio():
+    with pytest.raises(ValueError, match="too large"):
+        stats.required_cases(1e308, 1e-308)
+    with pytest.raises(ValueError, match="sd_diff"):
+        stats.required_cases(-1.0, 0.1)
+    with pytest.raises(ValueError, match="delta"):
+        stats.required_cases(1.0, float("inf"))
+
+
+def test_mcnemar_exact_huge_discordant_counts_stay_accurate():
+    # The incomplete-beta continued fraction needs O(sqrt(n)) iterations
+    # near the center; a fixed 300 cap gave p=0.98 here instead of ~0.9998.
+    assert stats.mcnemar_exact(10**7, 10**7 + 2) == pytest.approx(0.99982, abs=1e-4)
+    assert stats._binom_cdf(10**7, 2 * 10**7) == pytest.approx(0.5000892, abs=1e-6)
+
+
+def test_required_cases_huge_ratio_returns_instead_of_hanging():
+    # Regression: at sd/delta ~1e8 the t-corrected target used garbage
+    # t_ppf values (df/(df+t^2) rounds to 1) and the increment-by-1 loop
+    # never finished -- reachable from report/dashboard planning notes
+    # with a tiny nonzero diff. The normal-approx answer must come back.
+    n = stats.required_cases(1.0, 1e-8)
+    assert n == pytest.approx(7.848879734349085e16, rel=1e-9)
+    assert stats.required_cases(1e9, 1.0) == pytest.approx(7.84887973434915e18, rel=1e-9)
+    # t quantiles at huge df approach the normal quantile, not garbage.
+    assert stats.t_ppf(0.975, 10**18) == pytest.approx(1.959963984540054, abs=1e-9)
+
+
+@pytest.mark.parametrize("scale", [3e154, 1e200, 1e-160, 1e-200])
+def test_effect_size_bootstrap_is_scale_invariant(scale):
+    # Regression: the two-pass fsum variance overflowed (crash) or
+    # underflowed (silently None CI) at extreme scales, even though dz
+    # is scale-invariant. Endpoints must match the unscaled run.
+    base = [0.1, -0.2, 0.4, 0.3, -0.1, 0.2]
+    a = {f"c{i}": [0.0] for i in range(6)}
+    plain = stats.paired_compare(a, {f"c{i}": [v] for i, v in enumerate(base)}, seed=7)
+    scaled = stats.paired_compare(a, {f"c{i}": [v * scale] for i, v in enumerate(base)}, seed=7)
+    assert scaled.effect_size == pytest.approx(plain.effect_size, rel=1e-12)
+    assert scaled.effect_size_lo == pytest.approx(plain.effect_size_lo, rel=1e-9)
+    assert scaled.effect_size_hi == pytest.approx(plain.effect_size_hi, rel=1e-9)
+    assert scaled.boot_lo == pytest.approx(plain.boot_lo * scale, rel=1e-9)
+    assert scaled.boot_hi == pytest.approx(plain.boot_hi * scale, rel=1e-9)
+
+
+def test_fused_bootstrap_matches_separate_calls_bit_exactly():
+    # paired_compare fuses the mean and effect-size bootstraps over one
+    # resample stream; endpoints must equal the separate public calls.
+    for values in ([0.1, -0.2, 0.4, 0.3, -0.1, 0.2], [1.0, 0.0, 1.0, -1.0, 0.0]):
+        boot = stats.bootstrap_ci(values, seed=7)
+        eff = stats._bootstrap_effect_size_ci(values, 0.95, 2000, 7)
+        fused = stats._bootstrap_mean_and_effect_ci(values, 0.95, 2000, 7)
+        assert fused == (boot.lo, boot.hi, eff[0], eff[1])
