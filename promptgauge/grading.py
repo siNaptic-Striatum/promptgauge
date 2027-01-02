@@ -83,7 +83,8 @@ def extract_choice(text: str, n_choices: int) -> str | None:
         rf"(?:,|\bbut)\s*\(?((?i:{L}))\)?(?=\s*[.!?]*$)",
         rf"(?i:\bthe\s+best\s+is\s+)\(?((?i:{L}))\)?(?=\s*[.!?]*$)",
         rf"^\s*({L})\s+is\s+(?:correct|the answer)\b",
-        rf"^\s*({L})\s+(?i:because|since|as|or)\b",
+        rf"\bbut\s+actually\s+\(?({L})\)?\b",
+        rf"^\s*({L})(?:\s*[,—–-]\s*|\s+)(?i:because|since|as)\b",
         rf"(?i:\bpick\b)(?:\s+\w+){{0,2}}?\s+(?:is\s+)?\(?({L})\)?\b",
         rf"^\s*\(?({L})\)?(?:[.):]|$)",                         # "B", "B.", "(B)"
         rf"^\s*({L})\s+[A-Z]",                                  # "A Paris"

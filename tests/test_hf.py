@@ -97,9 +97,12 @@ def test_shipped_hf_suites_load_and_say_where_they_came_from(path, tmp_path):
     suite = load_suite(path)
     assert len(suite.cases) == 20
     conn = db.connect(str(tmp_path / "t.db"))
-    key = {c.id: c.answer_key for c in suite.cases if c.answer_key}
-    rid = runner.run_prompt(conn, suite, Prompt("p", "{input}"), providers.MockProvider(key), 1)
-    corr = runner.load_scores(conn, rid)["correctness"]
+    try:
+        key = {c.id: c.answer_key for c in suite.cases if c.answer_key}
+        rid = runner.run_prompt(conn, suite, Prompt("p", "{input}"), providers.MockProvider(key), 1)
+        corr = runner.load_scores(conn, rid)["correctness"]
+    finally:
+        conn.close()
     assert len(corr) == 20 and 0.3 < sum(v[0] for v in corr.values()) / 20 <= 1.0
 
 

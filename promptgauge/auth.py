@@ -133,11 +133,12 @@ class JWTVerifier:
         return base + "/.well-known/jwks.json"  # Auth0's location
 
     def _load_jwks(self, force: bool = False) -> dict:
-        if self._static_jwks:
+        if self._static_jwks and self._jwks is not None:
             return self._jwks
         if force or self._jwks is None or time.time() - self._fetched > self.cache_s:
             url = self.jwks_url or self.discover_jwks_url()
             self._jwks, self._fetched = self._get_json(url), time.time()
+        assert self._jwks is not None
         return self._jwks
 
     def _key_for(self, kid: str | None):

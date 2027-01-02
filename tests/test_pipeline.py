@@ -19,6 +19,22 @@ def _setup(tmp_path):
     return suite, key, db.connect(str(tmp_path / "t.db"))
 
 
+@pytest.fixture(autouse=True)
+def close_test_connections(monkeypatch):
+    opened = []
+    connect = db.connect
+
+    def tracking_connect(path):
+        conn = connect(path)
+        opened.append(conn)
+        return conn
+
+    monkeypatch.setattr(db, "connect", tracking_connect)
+    yield
+    for conn in opened:
+        conn.close()
+
+
 def test_suite_loading():
     s = load_suite(EX / "suite.yaml")
     assert len(s.cases) == 15 and sum(not c.answerable for c in s.cases) == 3
@@ -99,6 +115,32 @@ def test_improved_prompt_wins_on_mock(tmp_path):
     assert conn.execute("SELECT COUNT(*) FROM comparisons").fetchone()[0] == len(comps)
 
 
+def test_comparison_verdict_uses_holm_adjusted_p_values(tmp_path):
+    from promptgauge.providers import Completion
+    from promptgauge.suite import Case, Suite
+
+    class FixedProvider:
+        name = "test"
+
+        def __init__(self, answer):
+            self.model = "right" if answer.startswith("right") else "wrong"
+            self.answer = answer
+
+        def complete(self, prompt, case, repeat):
+            answer = "wrong, confidence: 100%" if self.model == "right" and case.id == "c6" else self.answer
+            return Completion(answer, 1.0)
+
+    suite = Suite("holm", [Case(f"c{i}", "q", expected=["right"]) for i in range(7)])
+    conn = db.connect(str(tmp_path / "holm.db"))
+    a = runner.run_prompt(conn, suite, Prompt("a", "{input}"),
+                          FixedProvider("wrong, confidence: 100%"), repeats=1)
+    b = runner.run_prompt(conn, suite, Prompt("b", "{input}"),
+                          FixedProvider("right, confidence: 100%"), repeats=1)
+    comps = {c.axis: c for c in runner.compare_runs(conn, a, b)}
+    assert comps["correctness"].result.p_value == pytest.approx(0.03125)
+    assert comps["correctness"].verdict == "can't tell"
+
+
 def test_regression_alert_fires_on_worse_edit(tmp_path):
     suite, key, conn = _setup(tmp_path)
     good = load_prompt(EX / "prompts" / "improved.txt")
@@ -158,6 +200,19 @@ def test_cli_demo_runs(tmp_path, capsys):
     out = capsys.readouterr().out
     assert "OBSERVED" in out and "PROXY" in out and "NOT model internals" in out
     assert "REGRESSION" in out
+
+
+def test_cli_keys_never_prints_values(monkeypatch, capsys):
+    monkeypatch.setenv("OPENAI_API_KEY", "value-never-display-123")
+    cli.main(["keys"])
+    output = capsys.readouterr().out
+    assert "OPENAI_API_KEY" in output
+    assert "value-never-display-123" not in output
+
+
+def test_cli_plan_requires_a_sd_or_two_runs(tmp_path):
+    with pytest.raises(SystemExit, match="give --sd"):
+        cli.main(["plan", "--delta", "0.1", "--db", str(tmp_path / "missing.db")])
 
 
 def test_cli_compare_json(tmp_path, capsys):

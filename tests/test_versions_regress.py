@@ -11,7 +11,11 @@ from .conftest import EXAMPLES
 
 @pytest.fixture()
 def conn(tmp_path):
-    return db.connect(str(tmp_path / "t.db"))
+    connection = db.connect(str(tmp_path / "t.db"))
+    try:
+        yield connection
+    finally:
+        connection.close()
 
 
 def test_versions_number_dedupe_and_notes(conn):

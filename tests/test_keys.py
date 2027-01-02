@@ -1,6 +1,7 @@
 """API keys: lookup order, redaction, and that no key ever reaches the database."""
 
 import sqlite3
+from contextlib import closing
 
 import pytest
 
@@ -90,6 +91,6 @@ def test_key_never_stored_in_sqlite(tmp_path, monkeypatch):
     raw = (tmp_path / "pg.db").read_bytes()
     assert FAKE.encode() not in raw
     assert b"sk-test-" not in raw
-    c = sqlite3.connect(str(tmp_path / "pg.db"))
-    cols = [r[1] for r in c.execute("PRAGMA table_info(models)")]
+    with closing(sqlite3.connect(str(tmp_path / "pg.db"))) as c:
+        cols = [r[1] for r in c.execute("PRAGMA table_info(models)")]
     assert not any("key" in col.lower() for col in cols)

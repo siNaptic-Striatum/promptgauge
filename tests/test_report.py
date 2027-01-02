@@ -1,9 +1,9 @@
 import json
 
 from promptgauge import stats
-from promptgauge.report import comparison_table, to_dict
+from promptgauge.report import (binary_note, comparison_table, meters_table, planning_notes, run_summary, to_dict)
 from promptgauge.runner import AxisComparison
-from promptgauge.stats import paired_compare
+from promptgauge.stats import paired_binary, paired_compare
 
 
 def test_constant_difference_is_reported_without_overstating_significance():
@@ -34,7 +34,27 @@ def test_comparison_reports_paired_effect_and_holm_adjustment():
     axes = to_dict(comps, 1, 2)["axes"]
     for item in axes:
         assert item["effect_size"] is not None
+        assert item["effect_size_ci"][0] is not None
+        assert item["effect_size_ci"][1] is not None
         assert item["p_value_holm"] >= item["p_value"]
     assert any(item["p_value_holm"] > item["p_value"] for item in axes)
     table = comparison_table(comps, "A", "B", 1)
-    assert "paired dz" in table and "p (Holm)" in table
+    assert "paired dz (95% CI)" in table and "p (Holm)" in table
+
+
+def test_report_empty_and_nonestimable_sections():
+    assert comparison_table([], "A", "B", 1) == "(nothing to compare)"
+    assert planning_notes([], {}, {}) == ""
+    assert binary_note(None) == ""
+
+
+def test_report_planning_summary_meters_and_binary_note():
+    a = {"correctness": {"c1": [1.0], "c2": [0.0]}}
+    b = {"correctness": {"c1": [1.0], "c2": [1.0]}}
+    comparison = AxisComparison("correctness", "observed", paired_compare(a["correctness"], b["correctness"]),
+                                "can't tell")
+    notes = planning_notes([comparison], a, b)
+    assert "smallest difference" in notes and "Wilson 95%" in notes
+    assert "correctness" in run_summary(a)
+    assert "not stated" in meters_table([("A", {})])
+    assert "Only the 1 flipped cases" in binary_note(paired_binary(a["correctness"], b["correctness"]))

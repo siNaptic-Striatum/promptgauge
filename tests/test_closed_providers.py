@@ -49,7 +49,8 @@ class Stub:
 
         self.httpd = HTTPServer(("127.0.0.1", 0), H)
         self.url = f"http://127.0.0.1:{self.httpd.server_address[1]}"
-        threading.Thread(target=self.httpd.serve_forever, daemon=True).start()
+        self.thread = threading.Thread(target=self.httpd.serve_forever, daemon=True)
+        self.thread.start()
 
 
 @pytest.fixture
@@ -57,6 +58,8 @@ def stub():
     s = Stub()
     yield s
     s.httpd.shutdown()
+    s.httpd.server_close()
+    s.thread.join()
 
 
 OPENAI_OK = {"model": "gpt-x-2026", "choices": [{"message": {"content": "Paris."}, "finish_reason": "stop",
@@ -165,8 +168,11 @@ def test_logprob_axes_have_honest_provenance(stub, monkeypatch, tmp_path):
     stub.replies += [(200, OPENAI_OK)] * 2
     p = OpenAICompatibleProvider(model="m", base_url=stub.url, logprobs=True)
     conn = db.connect(str(tmp_path / "x.db"))
-    rid = runner.run_prompt(conn, Suite("s", [CASE]), Prompt("p", "{input}"), p, repeats=2)
-    scores = runner.load_scores(conn, rid)
+    try:
+        rid = runner.run_prompt(conn, Suite("s", [CASE]), Prompt("p", "{input}"), p, repeats=2)
+        scores = runner.load_scores(conn, rid)
+    finally:
+        conn.close()
     assert AXES["mean_logprob"].provenance == PROVIDER
     assert AXES["token_certainty"].provenance == PROXY
     assert "NOT an activation" in AXES["token_certainty"].description
