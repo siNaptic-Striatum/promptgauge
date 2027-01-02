@@ -116,6 +116,34 @@ def test_tiny_numeric_gaps_that_underflow_sd_do_not_divide_by_zero(gap):
     assert r.p_value is None or math.isfinite(r.p_value)
 
 
+@pytest.mark.parametrize("tiny_sd", [5e-324, 6e-309])
+def test_nonfinite_effect_size_or_t_stat_is_not_estimable(monkeypatch, tiny_sd):
+    # A subnormal/tiny sd relative to the estimate makes effect_size overflow
+    # to inf (5e-324) or leaves it finite (~1.67e308) while t_stat, scaled by
+    # sqrt(n), overflows (6e-309).
+    # Either way the result must be an explicit can't-tell, not inf/nan.
+    monkeypatch.setattr(stats.statistics, "stdev", lambda values: tiny_sd)
+    a = {"c0": [0.0], "c1": [0.0], "c2": [0.0]}
+    b = {"c0": [1.0], "c1": [1.2], "c2": [0.8]}
+    r = stats.paired_compare(a, b)
+    assert r.diff == pytest.approx(1.0)
+    assert r.direction == "can't tell"
+    assert r.no_spread is True
+    assert r.p_value is None
+    assert r.ci_lo is r.ci_hi is r.boot_lo is r.boot_hi is None
+    assert r.ci_method is None
+    assert r.effect_size is None
+    assert r.effect_size_lo is None and r.effect_size_hi is None
+
+
+def test_unchanged_binary_pairs_keep_p_one_and_no_spread():
+    a = {f"c{i}": [float(i % 2)] for i in range(10)}
+    r = stats.paired_compare(a, dict(a))
+    assert r.p_value == 1.0
+    assert r.no_spread is True
+    assert r.direction == "can't tell"
+
+
 def test_large_raw_scores_use_the_paired_gap_scale():
     a = {f"c{i}": [1_000_000.0] for i in range(3)}
     b = {f"c{i}": [1_000_000.0 + (i + 1) * 0.5] for i in range(3)}
