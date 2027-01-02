@@ -8,7 +8,8 @@ from dataclasses import dataclass
 
 from . import db, versions
 from .scoring import AXES, METERS, consistency, score_response
-from .stats import Interval, PairedBinary, PairedResult, mean_ci_t, paired_binary, paired_compare, per_case_means
+from .stats import (Interval, PairedBinary, PairedResult, holm_adjust, mean_ci_t, paired_binary, paired_compare,
+                    per_case_means)
 from .suite import Prompt, Suite
 
 
@@ -26,6 +27,8 @@ def run_prompt(conn: sqlite3.Connection, suite: Suite, prompt: Prompt, provider,
         "INSERT INTO runs (created_at, suite, prompt_id, model_id, repeats, label) VALUES (?, ?, ?, ?, ?, ?)",
         (db.now(), suite.name, prompt_id, model_id, repeats, label),
     ).lastrowid
+    if run_id is None:
+        raise RuntimeError("SQLite did not return an id for the inserted run")
 
     for case in suite.cases:
         case_id = db.upsert_case(conn, suite.name, case)
@@ -38,6 +41,8 @@ def run_prompt(conn: sqlite3.Connection, suite: Suite, prompt: Prompt, provider,
                 " VALUES (?, ?, ?, ?, ?, ?, ?)",
                 (run_id, case_id, r, comp.text, comp.latency_ms, comp.prompt_tokens, comp.completion_tokens),
             ).lastrowid
+            if rid is None:
+                raise RuntimeError("SQLite did not return an id for the inserted response")
             for axis, value in score_response(case, comp.text, comp.latency_ms, comp.completion_tokens,
                                               suite.token_budget, judge,
                                               logprobs=getattr(comp, "logprobs", None)).items():
@@ -104,12 +109,18 @@ def compare_runs(conn: sqlite3.Connection, run_a: int, run_b: int, store: bool =
             continue
         v = verdict_for(axis, res.direction)
         results.append(AxisComparison(axis, AXES[axis].provenance, res, v))
-        if store:
+    tested = [(i, c.result.p_value) for i, c in enumerate(results) if c.result.p_value is not None]
+    adjusted = holm_adjust([p for _, p in tested])
+    for (i, _), p_holm in zip(tested, adjusted):
+        if p_holm >= 0.05:
+            results[i].verdict = "can't tell"
+    if store:
+        for c in results:
             conn.execute(
                 "INSERT INTO comparisons (created_at, run_a, run_b, axis, n_cases, mean_a, mean_b, diff, lo, hi,"
                 " p_value, verdict) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-                (db.now(), run_a, run_b, axis, res.n_cases, res.mean_a, res.mean_b, res.diff,
-                 res.t_lo, res.t_hi, res.p_value, v),
+                (db.now(), run_a, run_b, c.axis, c.result.n_cases, c.result.mean_a, c.result.mean_b,
+                 c.result.diff, c.result.t_lo, c.result.t_hi, c.result.p_value, c.verdict),
             )
     conn.commit()
     return results

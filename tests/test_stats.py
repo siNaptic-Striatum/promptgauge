@@ -66,23 +66,33 @@ def test_single_case_comparison_cannot_estimate_uncertainty():
     assert r.p_value is None
 
 
-def test_perfect_binary_flip_uses_exact_mcnemar():
+def test_binary_flips_with_nonzero_spread_use_exact_mcnemar():
+    a = {f"c{i}": [0.0] for i in range(4)}
+    b = {f"c{i}": [float(i < 3)] for i in range(4)}
+    r = stats.paired_compare(a, b)
+    assert r.p_value == pytest.approx(0.25)
+    assert r.no_spread is False
+    assert r.t_lo is not None and r.t_lo > 0
+    assert r.t_hi == pytest.approx(0.9544, abs=1e-3)
+
+
+def test_downward_binary_flips_with_nonzero_spread_use_exact_mcnemar():
+    a = {f"c{i}": [1.0] for i in range(4)}
+    b = {f"c{i}": [float(i == 3)] for i in range(4)}
+    r = stats.paired_compare(a, b)
+    assert r.p_value == pytest.approx(0.25)
+    assert r.no_spread is False
+    assert r.direction == "A higher"
+    assert r.t_lo == pytest.approx(-0.9544, abs=1e-3)
+    assert r.t_hi is not None and -1.0 < r.t_hi < 0
+
+
+def test_binary_constant_nonzero_differences_have_no_estimated_interval():
     a = {f"c{i}": [0.0] for i in range(3)}
     b = {f"c{i}": [1.0] for i in range(3)}
     r = stats.paired_compare(a, b)
-    assert r.p_value == pytest.approx(0.25)
-    assert r.t_lo is not None and r.t_lo > 0
-    assert r.t_hi == pytest.approx(1.0)
-
-
-def test_perfect_downward_binary_flip_uses_exact_mcnemar():
-    a = {f"c{i}": [1.0] for i in range(3)}
-    b = {f"c{i}": [0.0] for i in range(3)}
-    r = stats.paired_compare(a, b)
-    assert r.p_value == pytest.approx(0.25)
-    assert r.direction == "A higher"
-    assert r.t_lo == pytest.approx(-1.0)
-    assert r.t_hi is not None and -1.0 < r.t_hi < 0
+    assert r.no_spread and r.diff == 1.0 and r.p_value is None
+    assert r.t_lo is r.t_hi is r.boot_lo is r.boot_hi is None
 
 
 def test_binary_shortcut_requires_binary_scores_not_unit_differences():

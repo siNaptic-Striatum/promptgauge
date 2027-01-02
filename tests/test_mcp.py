@@ -6,6 +6,7 @@ import threading
 import time
 import urllib.error
 import urllib.request
+from pathlib import Path
 
 import pytest
 
@@ -79,11 +80,11 @@ def test_tool_errors_are_tool_results(demo_db):
 
 def test_read_only_server_cannot_write_the_database(demo_db):
     import hashlib
-    before = hashlib.sha256(open(demo_db, "rb").read()).hexdigest()
+    before = hashlib.sha256(Path(demo_db).read_bytes()).hexdigest()
     s = mcp_server.PromptGaugeMCP(demo_db, allow_write=False)
     for name, args in [("list_runs", {}), ("get_comparison", {"run_a": 1, "run_b": 2}), ("describe_axes", {})]:
         call(s, name, args)
-    assert hashlib.sha256(open(demo_db, "rb").read()).hexdigest() == before
+    assert hashlib.sha256(Path(demo_db).read_bytes()).hexdigest() == before
 
 
 def test_write_tool_gating(tmp_path):
@@ -135,8 +136,16 @@ def _serve(server, monkeypatch, **env):
     for k, v in env.items():
         monkeypatch.setenv(k, v)
     httpd = mcp_server.build_http(server, "127.0.0.1", 0, public_url="http://127.0.0.1/mcp")
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    thread.start()
+    httpd.test_server_thread = thread
     return httpd, f"http://127.0.0.1:{httpd.server_address[1]}"
+
+
+def _close_server(httpd):
+    httpd.shutdown()
+    httpd.server_close()
+    httpd.test_server_thread.join()
 
 
 def post(url, body, headers=None):
@@ -188,7 +197,7 @@ def test_http_static_token(demo_db, monkeypatch):
             meta = json.loads(r.read())
         assert meta["resource"] == "http://127.0.0.1/mcp" and "promptgauge:read" in meta["scopes_supported"]
     finally:
-        httpd.shutdown()
+        _close_server(httpd)
 
 
 # --- JWT / OAuth (Auth0-style) ------------------------------------------------------
@@ -267,7 +276,7 @@ def test_jwt_over_http_with_scopes(demo_db, rsa_keys, monkeypatch):
         with urllib.request.urlopen(url + "/.well-known/oauth-protected-resource") as r:
             assert json.loads(r.read())["authorization_servers"] == [ISS]
     finally:
-        httpd.shutdown()
+        _close_server(httpd)
 
 
 def test_http_keepalive_after_401(demo_db, monkeypatch):
@@ -286,4 +295,4 @@ def test_http_keepalive_after_401(demo_db, monkeypatch):
         assert r.status == 200 and json.loads(r.read())["result"]["serverInfo"]["name"] == "promptgauge"
         conn.close()
     finally:
-        httpd.shutdown()
+        _close_server(httpd)

@@ -9,7 +9,11 @@ pgauge compare --suite examples/suite.yaml \
   --a examples/prompts/baseline.txt --b examples/prompts/improved.txt
 ```
 
-For every axis, it prints mean A, mean B, the paired difference B−A, a 95% t interval, a bootstrap interval, a p-value, and a verdict: `B better`, `A better`, or `can't tell` (which is the verdict most evals are too embarrassed to print). It also tells you whether your test was actually big enough to spot the difference.
+For every axis, it prints mean A, mean B, the paired difference B−A, a 95% t interval, a bootstrap interval, paired effect size, raw and Holm-adjusted p-values, and a verdict: `B better`, `A better`, or `can't tell` (which is the verdict most evals are too embarrassed to print). It also tells you whether your test was actually big enough to spot the difference.
+
+## How to read the verdict
+
+`Can't tell` means the adjusted evidence does not establish a difference; it does not mean the prompts are equivalent. With a single paired case or no spread in the paired differences, uncertainty cannot be estimated and no interval is shown. Confidence intervals describe uncertainty in the average paired difference across cases, not a range containing most individual answers. Paired `dz` is the mean case-level difference divided by its standard deviation, with a bootstrap 95% interval. `p (Holm)` is the p-value adjusted across tested axes to limit false positives from multiple comparisons, and it is used for the verdict. Start with a few dozen representative cases when possible, then use a pilot's variation with `pgauge plan` to estimate how many cases your effect size needs; small effects or inconsistent cases require more.
 
 ## What makes it different
 
@@ -47,9 +51,14 @@ python3 -m venv .venv
 source .venv/bin/activate          # Windows: .venv\Scripts\activate
 pip install -e ".[dev]"
 
-pytest -q                          # 168 pass; 5 skipped: 3 live provider (PG_LIVE=1), 2 Hub (PG_NETWORK=1)
+pytest -W error::ResourceWarning -q --cov=promptgauge --cov-report=term-missing --cov-fail-under=85
+ruff check promptgauge tests
+mypy promptgauge
+pip-audit -r requirements.lock
 pgauge demo                        # full tour on the mock model, no API key required
 ```
+
+CI installs its hash-pinned developer tools from `requirements-dev.lock` and installs the checkout editable without build isolation.
 
 Run the pieces yourself:
 

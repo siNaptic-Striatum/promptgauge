@@ -15,7 +15,8 @@ import statistics
 
 from .runner import AxisComparison
 from .scoring import AXES, METERS, OBSERVED, PROVIDER, PROXY
-from .stats import PairedBinary, min_detectable_effect, per_case_means, required_cases, variance_split, wilson_ci
+from .stats import (PairedBinary, holm_adjust, min_detectable_effect, per_case_means, required_cases,
+                    variance_split, wilson_ci)
 
 HEADINGS = {
     OBSERVED: "OBSERVED  (measured against your answer key, or counted)",
@@ -32,9 +33,11 @@ def comparison_table(comps: list[AxisComparison], label_a: str, label_b: str, re
     if not comps:
         return "(nothing to compare)"
     n = comps[0].result.n_cases
+    adjusted = _holm_values(comps)
     lines = [f"A = {label_a}    B = {label_b}",
              f"{n} paired cases x {repeats} repeats (repeats averaged inside each case first)", ""]
-    head = f"  {'axis':<18}{'A':>8}{'B':>9}{'B-A':>9}   {'95% CI (t)':<21}{'bootstrap':<21}{'p':>6}  verdict"
+    head = (f"  {'axis':<18}{'A':>8}{'B':>9}{'B-A':>9}   {'95% CI (t)':<21}"
+            f"{'bootstrap':<21}{'p':>6}{'paired dz (95% CI)':>27}{'p (Holm)':>10}  verdict")
     for prov in (OBSERVED, PROXY, PROVIDER):
         block = [c for c in comps if c.provenance == prov]
         if not block:
@@ -47,10 +50,14 @@ def comparison_table(comps: list[AxisComparison], label_a: str, label_b: str, re
             bootstrap = (f"[{r.boot_lo:7.3f}, {r.boot_hi:7.3f}]"
                          if r.boot_lo is not None and r.boot_hi is not None else "not estimable")
             p_value = f"{r.p_value:5.3f}" if r.p_value is not None else "  n/a"
+            effect_ci = (f"[{r.effect_size_lo:.3f}, {r.effect_size_hi:.3f}]"
+                         if r.effect_size_lo is not None and r.effect_size_hi is not None else "n/a")
+            effect_size = (f"{r.effect_size:7.3f} {effect_ci}" if r.effect_size is not None else "n/a")
+            p_holm = f"{adjusted[id(c)]:.3f}" if c.result.p_value is not None else "  n/a"
             verdict = f"{c.verdict} (no spread)" if r.no_spread else c.verdict
             lines.append(
                 f"  {c.axis:<18}{_fmt(r.mean_a)}{_fmt(r.mean_b)} {_fmt(r.diff)}   "
-                f"{ci:<21}   {bootstrap:<21}   {p_value}  {verdict}"
+                f"{ci:<21}   {bootstrap:<21}   {p_value}{effect_size:>27}{p_holm:>10}  {verdict}"
             )
         lines.append("")
     return "\n".join(lines)
@@ -142,6 +149,7 @@ def to_json(comps: list[AxisComparison], run_a: int, run_b: int, binary: PairedB
 
 
 def to_dict(comps: list[AxisComparison], run_a: int, run_b: int, binary: PairedBinary | None = None) -> dict:
+    adjusted = _holm_values(comps)
     d = {
         "run_a": run_a, "run_b": run_b,
         "axes": [{
@@ -149,6 +157,8 @@ def to_dict(comps: list[AxisComparison], run_a: int, run_b: int, binary: PairedB
             "n_cases": c.result.n_cases, "mean_a": c.result.mean_a, "mean_b": c.result.mean_b,
             "diff": c.result.diff, "sd_diff": c.result.sd_diff, "ci_t": [c.result.t_lo, c.result.t_hi],
             "ci_bootstrap": [c.result.boot_lo, c.result.boot_hi], "p_value": c.result.p_value,
+            "p_value_holm": adjusted.get(id(c)), "effect_size": c.result.effect_size,
+            "effect_size_ci": [c.result.effect_size_lo, c.result.effect_size_hi],
             "verdict": c.verdict, "no_spread": c.result.no_spread,
         } for c in comps],
     }
@@ -160,3 +170,13 @@ def to_dict(comps: list[AxisComparison], run_a: int, run_b: int, binary: PairedB
             "direction": binary.direction,
         }
     return d
+
+
+def _holm_values(comps: list[AxisComparison]) -> dict[int, float]:
+    tested = []
+    for c in comps:
+        p_value = c.result.p_value
+        if p_value is not None:
+            tested.append((c, p_value))
+    adjusted = holm_adjust([p for _, p in tested])
+    return {id(c): p for (c, _), p in zip(tested, adjusted)}

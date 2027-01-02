@@ -528,7 +528,10 @@ def cmd_keys(args) -> None:
 def cmd_report(args) -> None:
     from . import dashboard
     conn = db.connect_readonly(args.db)
-    html_text = dashboard.render_comparison(dashboard.comparison_data(conn, args.a, args.b))
+    try:
+        html_text = dashboard.render_comparison(dashboard.comparison_data(conn, args.a, args.b))
+    finally:
+        conn.close()
     Path(args.html).write_text(html_text, encoding="utf-8")
     print(f"wrote {args.html}")
 

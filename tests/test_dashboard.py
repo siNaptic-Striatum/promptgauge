@@ -23,8 +23,8 @@ def demo_db(tmp_path_factory):
 
 
 def test_comparison_page_has_every_part(demo_db):
-    conn = db.connect_readonly(demo_db)
-    d = dashboard.comparison_data(conn, 1, 2)
+    with contextlib.closing(db.connect_readonly(demo_db)) as conn:
+        d = dashboard.comparison_data(conn, 1, 2)
     html = dashboard.render_comparison(d)
     for s in ("OBSERVED", "PROXY", "PROVIDER", "95% interval for B - A", "<svg class=\"iv\"",
               "Meters", "McNemar exact p", "Newcombe", "not model internals"):
@@ -63,9 +63,9 @@ def test_static_report_cli(demo_db, tmp_path):
 
 def test_readonly_connection_refuses_writes(demo_db):
     import sqlite3
-    conn = db.connect_readonly(demo_db)
-    with pytest.raises(sqlite3.OperationalError):
-        conn.execute("DELETE FROM runs")
+    with contextlib.closing(db.connect_readonly(demo_db)) as conn:
+        with pytest.raises(sqlite3.OperationalError):
+            conn.execute("DELETE FROM runs")
     with pytest.raises(FileNotFoundError):
         db.connect_readonly(demo_db + ".missing")
 
@@ -80,7 +80,8 @@ def _get(url, headers=None):
 
 def test_dashboard_server_with_token(demo_db):
     httpd = ThreadingHTTPServer(("127.0.0.1", 0), dashboard.make_handler(demo_db, "dash-token-123456"))
-    threading.Thread(target=httpd.serve_forever, daemon=True).start()
+    server_thread = threading.Thread(target=httpd.serve_forever, daemon=True)
+    server_thread.start()
     base = f"http://127.0.0.1:{httpd.server_address[1]}"
     try:
         assert _get(base + "/")[0] == 401
@@ -95,6 +96,8 @@ def test_dashboard_server_with_token(demo_db):
         assert _get(base + "/compare?a=1&b=999", {"Authorization": "Bearer dash-token-123456"})[0] == 400
     finally:
         httpd.shutdown()
+        httpd.server_close()
+        server_thread.join()
 
 
 # --- McNemar exact + Newcombe ------------------------------------------------------

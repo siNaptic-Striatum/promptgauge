@@ -161,7 +161,8 @@ def apply(text: str, findings: list[Finding], picks: dict[str, str]) -> str:
     """Apply chosen options. `picks` maps finding id -> option letter.
     Start-position text goes on top; end-position text goes just above the
     {input} line (or at the very end if there is no placeholder)."""
-    starts, ends = [], []
+    starts: list[str] = []
+    ends: list[str] = []
     for f in findings:
         letter = picks.get(f.id)
         opt = next((o for o in f.options if o.letter == letter), None)

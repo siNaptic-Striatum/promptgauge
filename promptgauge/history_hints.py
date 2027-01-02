@@ -93,7 +93,7 @@ def suggest_from_history(conn: sqlite3.Connection, suite: str, new_prompt: str,
     """Findings for lines that helped before and are missing from `new_prompt`."""
     present = set(split_lines(new_prompt))
     present_tags = {tag_line(ln) for ln in present}
-    findings = []
+    findings: list[Finding] = []
     for s in line_lifts(conn, suite, axis):
         if s.lift < min_lift or s.line in present:
             continue

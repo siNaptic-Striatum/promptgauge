@@ -139,10 +139,10 @@ class PromptGaugeMCP:
     def t_list_runs(self, limit: int = 50) -> dict:
         conn = self._ro()
         try:
-            rows = runner.list_runs(conn)
+            run_rows = runner.list_runs(conn)
         finally:
             conn.close()
-        rows = [{k: r[k] for k in r.keys()} for r in reversed(rows)][: max(1, min(500, int(limit)))]
+        rows = [{k: r[k] for k in r.keys()} for r in reversed(run_rows)][: max(1, min(500, int(limit)))]
         return {"runs": rows, "count": len(rows)}
 
     def t_get_comparison(self, run_a: int, run_b: int) -> dict:

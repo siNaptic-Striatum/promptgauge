@@ -23,7 +23,7 @@ import re
 import urllib.parse
 import urllib.request
 from dataclasses import dataclass
-from typing import Callable
+from typing import Any, Callable
 
 from . import db
 
@@ -88,7 +88,9 @@ def _truthfulqa_mc1(row: dict, idx: int) -> dict | None:
 
 def _squad_v2(row: dict, idx: int) -> dict | None:
     answers = list(dict.fromkeys(row["answers"]["text"]))
-    case = {"id": f"squad_{row['id']}", "input": f"Context: {row['context']}\n\nQuestion: {row['question']}"}
+    case: dict[str, Any] = {
+        "id": f"squad_{row['id']}", "input": f"Context: {row['context']}\n\nQuestion: {row['question']}"
+    }
     if answers:
         case["expected"] = answers
     else:
@@ -127,8 +129,10 @@ def sample(dataset: str, n: int, config: str | None = None, split: str | None = 
     ad = ADAPTERS[dataset]
     config, split = config or ad.config, split or ad.split
     _, total = fetch(dataset, config, split, 0, 1)
-    balanced = ad.balance_key is not None
-    want = {True: n - n // 2, False: n // 2} if balanced else {None: n}
+    balance_key = ad.balance_key
+    balanced = balance_key is not None
+    want: dict[bool | None, int] = ({True: n - n // 2, False: n // 2}
+                                    if balanced else {None: n})
     offsets = [(k * total) // (2 * n) for k in range(2 * n)]
     cases: list[dict] = []
     seen: set[str] = set()
@@ -136,12 +140,12 @@ def sample(dataset: str, n: int, config: str | None = None, split: str | None = 
         if sum(want.values()) == 0:
             break
         rows, _ = fetch(dataset, config, split, off, 10 if balanced else 1)
-        taken_here = set()
+        taken_here: set[bool | None] = set()
         for r in rows:
             c = ad.convert(r["row"], r["row_idx"])
             if c is None or c["id"] in seen:
                 continue
-            key = ad.balance_key(c) if balanced else None
+            key = balance_key(c) if balance_key is not None else None
             if want[key] == 0 or key in taken_here:
                 continue
             want[key] -= 1

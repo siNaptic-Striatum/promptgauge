@@ -85,6 +85,7 @@ def rerun_best(conn: sqlite3.Connection, suite: Suite, provider, top: int = 3, r
         checks.append(RegressionCheck(b, new, runner.compare_runs(conn, b.run_id, new)))
     family = [(ch, c) for ch in checks for c in ch.comparisons
               if AXES[c.axis].direction != 0 and c.result.p_value is not None]
-    for (ch, c), p in zip(family, holm_adjust([c.result.p_value for _, c in family])):
+    p_values = [c.result.p_value for _, c in family]
+    for (ch, c), p in zip(family, holm_adjust([p for p in p_values if p is not None])):
         ch.holm_p[c.axis] = p
     return checks
