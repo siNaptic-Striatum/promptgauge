@@ -17,7 +17,7 @@ dependencies = ["PyYAML>=6.0"]
 dev = [
     "pytest>=9.2,<10",
     "pytest-cov>=7.1,<8",
-    "hypothesis>=6.151,<6.152",
+    "hypothesis>=6.151,<6.169",
     "ruff>=0.17,<0.18",
     "mypy>=2.5,<3",
     "PyJWT[crypto]>=2.8",
